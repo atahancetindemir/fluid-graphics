@@ -99,6 +99,7 @@ struct FluidContext {
 typedef struct {
     float inlet_velocity;           // Characteristic velocity for the scenario
     float length_scale;             // Characteristic length scale for the scenario
+    float reynolds;                 // Reynolds number, which sets the viscosity
 
     float obstacle_x;               // Obstacle x in cells: cylinder centre, airfoil leading edge
     float obstacle_y;               // Obstacle y in cells: cylinder centre, airfoil leading edge
@@ -116,9 +117,10 @@ typedef struct {
     float dx;                       // Cell size
     float dt;                       // Time step
     float density;                  // Fluid density
-    float viscosity;                // Fluid viscosity
     SolveTolerance tol;             // Pressure solve stopping rule
-    ScenarioParams params;          // Inlet velocity and geometry; the length scale is derived
+    ScenarioParams params;          // Inlet velocity, Reynolds number and geometry; the length scale is derived
+    float reynolds_min;             // Lower end of the Reynolds slider
+    float reynolds_max;             // Upper end of the Reynolds slider
 
     int arrow_spacing;              // Default arrow spacing in screen pixels
     float arrow_scale;              // Default arrow length in spacings at the top of the velocity range

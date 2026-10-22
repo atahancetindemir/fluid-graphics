@@ -154,7 +154,7 @@ void Viewer::restart(const bool load_defaults) {
         setup = scenario_setup(controls.scenario_type);
         fluid_destroy_context(ctx);
         ctx = fluid_create_context(setup->nx, setup->ny, setup->dt, setup->dx,
-                                   setup->density, setup->viscosity, setup->tol);
+                                   setup->density, 0.0f, setup->tol);
         params = setup->params;
         scenario = load_scenario(controls.scenario_type);
 
@@ -170,6 +170,7 @@ void Viewer::restart(const bool load_defaults) {
         v_centered.assign((size_t)ctx->num_cells, 0.0f);
     }
     scenario_update_derived(controls.scenario_type, ctx, &params);
+    fluid_set_reynolds(ctx, params);
 
     fluid_reset_context(ctx);
     fluid_setup_physics(ctx, solver_options[controls.solver_index].solve,
@@ -194,6 +195,7 @@ void Viewer::step_frame() {
 }
 
 void Viewer::advance_simulation() {
+    fluid_set_reynolds(ctx, params);
     if (controls.auto_omega)
         ctx->omega = fluid_optimal_omega(ctx);
 
@@ -214,8 +216,8 @@ void Viewer::draw_info_overlay() {
 
     // Monospaced font: padded labels line up the values
     ImGui::Text("%-10s %d x %d", "Grid", (int)ctx->x, (int)ctx->y);
-    // Viscosity and inlet velocity are live, so the reported Reynolds is computed every frame.
     ImGui::Text("%-10s %.2f", "Re", fluid_reynolds(ctx, params));
+    ImGui::Text("%-10s %.2e", "Viscosity", ctx->visc);
     ImGui::Text("%-10s %.4f", "dt", ctx->dt);
     ImGui::Text("%-10s %llu", "Step", (unsigned long long)ctx->step);
     ImGui::Text("%-10s %.3f s", "Time", ctx->time);
@@ -344,7 +346,7 @@ void Viewer::draw_controls() {
 
     if (ImGui::CollapsingHeader("Parameters", ImGuiTreeNodeFlags_DefaultOpen)) {
         ImGui::SliderFloat("Inlet Velocity", &params.inlet_velocity, 0.0f, 5.0f, "%.3f", ImGuiSliderFlags_AlwaysClamp);
-        ImGui::SliderFloat("Viscosity", &ctx->visc, 0.0001f, 0.1f, "%.5f",
+        ImGui::SliderFloat("Reynolds", &params.reynolds, setup->reynolds_min, setup->reynolds_max, "%.0f",
                            ImGuiSliderFlags_Logarithmic | ImGuiSliderFlags_AlwaysClamp);
         ImGui::SliderFloat("dt", &ctx->dt, 0.001f, 0.05f, "%.4f", ImGuiSliderFlags_AlwaysClamp);
     }

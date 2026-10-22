@@ -90,6 +90,9 @@ const char* fluid_solve_status_name(SolveStatus status);
 // Returns the Reynolds number from the current viscosity, density and scenario parameters.
 float fluid_reynolds(const FluidContext* ctx, ScenarioParams p);
 
+// Sets the viscosity from the scenario's Reynolds number.
+void fluid_set_reynolds(FluidContext* ctx, ScenarioParams p);
+
 // Points the context at the preconditioner implementation matching the given type.
 void fluid_set_preconditioner(FluidContext* ctx, PrecondType precondition);
 

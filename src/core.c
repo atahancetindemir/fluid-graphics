@@ -710,6 +710,11 @@ float fluid_reynolds(const FluidContext* ctx, ScenarioParams p) {
     return 0.0f; // clamp
 }
 
+void fluid_set_reynolds(FluidContext* ctx, ScenarioParams p) {
+    if (p.reynolds > 0.0f)
+        ctx->visc = ctx->dens * p.inlet_velocity * p.length_scale / p.reynolds;
+}
+
 void fluid_set_preconditioner(FluidContext* ctx, PrecondType precondition) {
     switch (precondition) {
         case PRECOND_JACOBI:
