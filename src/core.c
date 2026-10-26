@@ -617,6 +617,9 @@ float pcg_reset(FluidContext* ctx, const float* p, const float* div, float* delt
 
 FluidContext* fluid_create_context(size_t res_x, size_t res_y, float dt, float dx, float dens, float visc, SolveTolerance tol) {
     FluidContext* ctx = (FluidContext*)malloc(sizeof(FluidContext));
+
+    // Smoke decaying in the wakes reaches denormal floats, which are slow on x86
+    flush_denormals_to_zero();
     
     ctx->x = res_x;
     ctx->y = res_y;

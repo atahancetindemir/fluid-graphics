@@ -121,13 +121,7 @@ void init_karman_vortex(FluidContext* ctx, ScenarioParams p) {
     }
 
     // Initialize wind field (skip solids)
-    for (size_t i = 0; i < ctx->x; i++) {
-        for (size_t j = 0; j < ctx->y; j++) {
-            if (!(ctx->solid[IX(ctx, i, j)]) && !(ctx->solid[IX(ctx, i - 1, j)])) {
-                ctx->u[IX_U(ctx, i, j)] = p.inlet_velocity;
-            }
-        }
-    }
+    init_freestream(ctx, p.inlet_velocity);
 }
 
 void apply_sources_karman_vortex(FluidContext* ctx, ScenarioParams p) {
@@ -213,6 +207,9 @@ void init_airfoil(FluidContext* ctx, ScenarioParams p) {
             }
         }
     }
+
+    // Initialize wind field (skip solids)
+    init_freestream(ctx, p.inlet_velocity);
 }
 
 void apply_sources_airfoil(FluidContext* ctx, ScenarioParams p) {

@@ -32,6 +32,10 @@
     #define GET_TIME_SEC() ((double)clock() / CLOCKS_PER_SEC)
 #endif // _OPENMP
 
+#if defined(__SSE__) || defined(_M_X64)
+    #include <pmmintrin.h>
+#endif
+
 #define PI 3.14159265358979323846f
 
 // Gauss-Seidel sweeps for implicit diffusion.
@@ -42,6 +46,9 @@
 
 // Max PCG restarts per solve
 #define PCG_MAX_REPLACEMENTS 3
+
+// Partial sums in dot(), divisible by 1-6, 8, 10 and 12 threads
+#define DOT_BLOCKS 240
 
 #define IX(ctx, i, j) ((size_t)(i) * (ctx)->y + (size_t)(j))
 #define IX_U(ctx, i, j) ((size_t)(i) * (ctx)->y + (size_t)(j))
@@ -75,6 +82,14 @@ static inline int u_face_solid(const FluidContext* ctx, size_t i, size_t j) {
 // True when both cells beside the u face (i, j) are fluid.
 static inline int u_face_fluid(const FluidContext* ctx, size_t i, size_t j) {
     return !ctx->solid[IX(ctx, i - 1, j)] && !ctx->solid[IX(ctx, i, j)];
+}
+
+// Sets every inner u face with fluid on both sides to the freestream speed.
+static inline void init_freestream(FluidContext* ctx, float speed) {
+    for (size_t i = 1; i < ctx->x; i++)
+        for (size_t j = 0; j < ctx->y; j++)
+            if (u_face_fluid(ctx, i, j))
+                ctx->u[IX_U(ctx, i, j)] = speed;
 }
 
 // True when both cells beside the v face (i, j) are solid.
@@ -160,12 +175,33 @@ static inline float compute_implicit_v_update(const FluidContext* ctx, const flo
     return (v_src[IX_V(ctx, i, j)] + a * neighbors) / (1.0f + 4.0f * a);
 }
 
-// Dot product of two vectors.
+// Dot product of two vectors. Blocks and their order do not depend on the thread count.
 static inline float dot(const float* a, const float* b, size_t n) {
+    double block_sums[DOT_BLOCKS];
+    const size_t block = (n + DOT_BLOCKS - 1) / DOT_BLOCKS;
+
+    #pragma omp parallel for schedule(static)
+    for (size_t k = 0; k < DOT_BLOCKS; k++) {
+        const size_t end = (k + 1) * block < n ? (k + 1) * block : n;
+        double acc = 0.0;
+        for (size_t m = k * block; m < end; m++) acc += (double)(a[m] * b[m]);
+        block_sums[k] = acc;
+    }
+
     double acc = 0.0;
-    #pragma omp parallel for reduction(+:acc) schedule(static)
-    for (size_t k = 0; k < n; k++) acc += (double)(a[k] * b[k]);
+    for (size_t k = 0; k < DOT_BLOCKS; k++) acc += block_sums[k];
     return (float)acc;
+}
+
+// Flushes denormal floats to zero on the calling thread and on every OpenMP thread.
+static inline void flush_denormals_to_zero(void) {
+#if defined(__SSE__) || defined(_M_X64)
+    #pragma omp parallel
+    {
+        _MM_SET_FLUSH_ZERO_MODE(_MM_FLUSH_ZERO_ON);
+        _MM_SET_DENORMALS_ZERO_MODE(_MM_DENORMALS_ZERO_ON);
+    }
+#endif
 }
 
 // Gauss-Seidel Poisson update: returns new pressure from neighbors and divergence rhs.
