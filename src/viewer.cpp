@@ -46,6 +46,11 @@ struct SolverOption {
     bool uses_preconditioner;
 };
 
+struct RunModeOption {
+    const char* label;
+    RunMode mode;
+};
+
 struct PrecondOption {
     const char* label;
     PrecondType type;
@@ -56,6 +61,11 @@ constexpr ScenarioOption scenario_options[] = {
     { "Karman Vortex", KARMAN_VORTEX },
     { "Airfoil",       AIRFOIL       },
     { "Urban City",    URBAN_CITY    },
+};
+
+constexpr RunModeOption run_mode_options[] = {
+    { "Interactive", RUN_INTERACTIVE },
+    { "Benchmark",   RUN_BENCHMARK   },
 };
 
 constexpr SolverOption solver_options[] = {
@@ -153,8 +163,12 @@ void Viewer::restart(const bool load_defaults) {
     if (load_defaults) {
         setup = scenario_setup(controls.scenario_type);
         fluid_destroy_context(ctx);
+        const RunMode mode = run_mode_options[controls.run_mode_index].mode;
         ctx = fluid_create_context(setup->nx, setup->ny, setup->dt, setup->dx,
-                                   setup->density, 0.0f, setup->tol);
+                                   setup->density, 0.0f, run_tolerance(mode));
+        if (mode == RUN_BENCHMARK)
+            controls.auto_omega = true;
+        controls.physics_changed = false;
         params = setup->params;
         scenario = load_scenario(controls.scenario_type);
 
@@ -171,6 +185,7 @@ void Viewer::restart(const bool load_defaults) {
     }
     scenario_update_derived(controls.scenario_type, ctx, &params);
     fluid_set_reynolds(ctx, params);
+    controls.changed_mid_run = false;
 
     fluid_reset_context(ctx);
     fluid_setup_physics(ctx, solver_options[controls.solver_index].solve,
@@ -215,6 +230,14 @@ void Viewer::draw_info_overlay() {
                  ImGuiWindowFlags_NoNav | ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoFocusOnAppearing);
 
     // Monospaced font: padded labels line up the values
+    if (run_mode_options[controls.run_mode_index].mode == RUN_BENCHMARK)
+        ImGui::Text("%-10s Benchmark", "Mode");
+    else if (controls.changed_mid_run)
+        ImGui::Text("%-10s Interactive, modified", "Mode");
+    else if (controls.physics_changed)
+        ImGui::Text("%-10s Interactive, custom", "Mode");
+    else
+        ImGui::Text("%-10s Interactive, preset", "Mode");
     ImGui::Text("%-10s %d x %d", "Grid", (int)ctx->x, (int)ctx->y);
     ImGui::Text("%-10s %.2f", "Re", fluid_reynolds(ctx, params));
     ImGui::Text("%-10s %.2e", "Viscosity", ctx->visc);
@@ -320,36 +343,56 @@ void Viewer::draw_controls() {
             controls.scenario_type = scenario_options[scenario_index].type;
             controls.request_reload = true;
         }
+        if (option_combo("Mode", controls.run_mode_index, run_mode_options))
+            controls.request_reload = true;
     }
 
+    const bool benchmark = run_mode_options[controls.run_mode_index].mode == RUN_BENCHMARK;
+    bool solver_edit = false;
+    bool physics_edit = false;
+
     if (ImGui::CollapsingHeader("Solver", ImGuiTreeNodeFlags_DefaultOpen)) {
-        if (option_combo("Pressure Solver", controls.solver_index, solver_options))
+        if (option_combo("Pressure Solver", controls.solver_index, solver_options)) {
             ctx->pressure_solver = solver_options[controls.solver_index].solve;
+            solver_edit = true;
+        }
 
         // Read after the combo, so a solver picked this frame already sets what is enabled below.
         const SolverOption& solver = solver_options[controls.solver_index];
         ImGui::BeginDisabled(!solver.uses_preconditioner);
-        if (option_combo("Preconditioner", controls.preconditioner_index, precond_options))
+        if (option_combo("Preconditioner", controls.preconditioner_index, precond_options)) {
             fluid_set_preconditioner(ctx, precond_options[controls.preconditioner_index].type);
+            solver_edit = true;
+        }
         ImGui::EndDisabled();
 
-        ImGui::BeginDisabled(!solver.uses_omega);
-        ImGui::Checkbox("Auto Omega", &controls.auto_omega);
+        ImGui::BeginDisabled(!solver.uses_omega || benchmark);
+        solver_edit |= ImGui::Checkbox("Auto Omega", &controls.auto_omega);
         if (controls.auto_omega)
             ImGui::Text("Omega: %.4f (auto)", ctx->omega);
         else
-            ImGui::SliderFloat("Omega", &ctx->omega, 1.0f, 1.99f, "%.3f", ImGuiSliderFlags_AlwaysClamp);
+            solver_edit |= ImGui::SliderFloat("Omega", &ctx->omega, 1.0f, 1.99f, "%.3f", ImGuiSliderFlags_AlwaysClamp);
         ImGui::EndDisabled();
         if (!solver.uses_omega)
             ImGui::TextDisabled("%s does not use omega.", solver.label);
     }
 
     if (ImGui::CollapsingHeader("Parameters", ImGuiTreeNodeFlags_DefaultOpen)) {
-        ImGui::SliderFloat("Inlet Velocity", &params.inlet_velocity, 0.0f, 5.0f, "%.3f", ImGuiSliderFlags_AlwaysClamp);
-        ImGui::SliderFloat("Reynolds", &params.reynolds, setup->reynolds_min, setup->reynolds_max, "%.0f",
-                           ImGuiSliderFlags_Logarithmic | ImGuiSliderFlags_AlwaysClamp);
-        ImGui::SliderFloat("dt", &ctx->dt, 0.001f, 0.05f, "%.4f", ImGuiSliderFlags_AlwaysClamp);
+        ImGui::BeginDisabled(benchmark);
+        physics_edit |= ImGui::SliderFloat("Inlet Velocity", &params.inlet_velocity, 0.0f, 5.0f, "%.3f", ImGuiSliderFlags_AlwaysClamp);
+        physics_edit |= ImGui::SliderFloat("Reynolds", &params.reynolds, setup->reynolds_min, setup->reynolds_max, "%.0f",
+                                           ImGuiSliderFlags_Logarithmic | ImGuiSliderFlags_AlwaysClamp);
+        physics_edit |= ImGui::SliderFloat("dt", &ctx->dt, 0.001f, 0.05f, "%.4f", ImGuiSliderFlags_AlwaysClamp);
+        ImGui::EndDisabled();
     }
+
+    if (solver_edit || physics_edit) {
+        controls.changed_mid_run = true;
+        // A benchmark run keeps one solver from t = 0
+        if (benchmark)
+            controls.request_restart = true;
+    }
+    controls.physics_changed |= physics_edit;
 
     ImGui::Separator();
     // Restart keeps the edited parameters, Load Defaults takes them from the setup table

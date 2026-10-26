@@ -8,7 +8,6 @@ static const ScenarioSetup setups[] = {
     [LID_DRIVEN] = {
         .nx = 130, .ny = 130, .dx = 1.0f / 128.0f, .dt = 0.004f,
         .density = 1.0f,
-        .tol = { 1e-4f, 1e-9f, 1000 },
         .params = { .inlet_velocity = 1.0f, .reynolds = 1000.0f },
         .reynolds_min = 100.0f, .reynolds_max = 3200.0f,
         .arrow_spacing = 32, .arrow_scale = 1.2f,
@@ -18,7 +17,6 @@ static const ScenarioSetup setups[] = {
     [KARMAN_VORTEX] = {
         .nx = 512, .ny = 256, .dx = 0.05f, .dt = 0.025f,
         .density = 1.0f,
-        .tol = { 1e-4f, 1e-9f, 1000 },
         .params = { .inlet_velocity = 1.0f, .reynolds = 100.0f,
                     .obstacle_x = 128.0f, .obstacle_y = 128.0f, .obstacle_radius = 10.0f },
         .reynolds_min = 45.0f, .reynolds_max = 200.0f,
@@ -29,7 +27,6 @@ static const ScenarioSetup setups[] = {
     [AIRFOIL] = {
         .nx = 512, .ny = 256, .dx = 1.0f / 64.0f, .dt = 0.0078f,
         .density = 1.0f,
-        .tol = { 1e-4f, 1e-9f, 1000 },
         .params = { .inlet_velocity = 1.0f, .reynolds = 1000.0f, .obstacle_x = 128.0f, .obstacle_y = 128.0f,
                     .chord_length = 64.0f, .angle_of_attack = 4.0f },
         .reynolds_min = 100.0f, .reynolds_max = 2000.0f,
@@ -40,7 +37,6 @@ static const ScenarioSetup setups[] = {
     [URBAN_CITY] = {
         .nx = 256, .ny = 256, .dx = 0.05f, .dt = 0.02f,
         .density = 1.0f,
-        .tol = { 1e-4f, 1e-9f, 1000 },
         .params = { .inlet_velocity = 1.0f, .reynolds = 1000.0f },
         .reynolds_min = 100.0f, .reynolds_max = 5000.0f,
         .arrow_spacing = 24, .arrow_scale = 1.4f,
@@ -50,4 +46,13 @@ static const ScenarioSetup setups[] = {
 
 const ScenarioSetup* scenario_setup(ScenarioType type) {
     return &setups[type];
+}
+
+static const SolveTolerance tolerances[] = {
+    [RUN_INTERACTIVE] = { 1e-4f, 1e-9f, 1000 },
+    [RUN_BENCHMARK] = { 1e-5f, 1e-9f, 10000 },
+};
+
+SolveTolerance run_tolerance(RunMode mode) {
+    return tolerances[mode];
 }

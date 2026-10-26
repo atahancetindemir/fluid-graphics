@@ -23,6 +23,12 @@ typedef struct {
     size_t max_iter;                // Safety cap on iterations
 } SolveTolerance;
 
+// Purpose of a run
+typedef enum {
+    RUN_INTERACTIVE,                // Loose tolerance, every setting editable
+    RUN_BENCHMARK                   // Tight tolerance, physics locked to the scenario's preset
+} RunMode;
+
 // How the last pressure solve ended
 typedef enum {
     SOLVE_CONVERGED,                // The true residual met the tolerance
@@ -117,7 +123,6 @@ typedef struct {
     float dx;                       // Cell size
     float dt;                       // Time step
     float density;                  // Fluid density
-    SolveTolerance tol;             // Pressure solve stopping rule
     ScenarioParams params;          // Inlet velocity, Reynolds number and geometry; the length scale is derived
     float reynolds_min;             // Lower end of the Reynolds slider
     float reynolds_max;             // Upper end of the Reynolds slider
