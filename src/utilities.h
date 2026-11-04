@@ -38,8 +38,13 @@
 
 #define PI 3.14159265358979323846f
 
-// Gauss-Seidel sweeps for implicit diffusion.
+// Gauss-Seidel sweeps for implicit scalar diffusion.
 #define DIFFUSE_ITER 20
+
+// Stopping rule of the velocity diffusion solve
+#define DIFFUSE_RTOL 1e-5f
+#define DIFFUSE_ATOL 1e-9f
+#define DIFFUSE_MAX_ITER 100
 
 // RBGS and SOR measure the true residual every this many iterations.
 #define RESIDUAL_CHECK_INTERVAL 10
@@ -145,16 +150,6 @@ static inline float sample_v_centered(const FluidContext* ctx, const float* v, s
 // One explicit diffusion step for a scalar field: u_new = u + a * Laplacian(u).
 static inline float compute_explicit_scalar_update(const FluidContext* ctx, const float* src, float a, size_t i, size_t j) {
     return src[IX(ctx, i, j)] + a * apply_scalar_laplacian(ctx, src, i, j);
-}
-
-// One explicit diffusion step for u-field: u_new = u + a * Laplacian(u).
-static inline float compute_explicit_u_update(const FluidContext* ctx, const float* u_src, float a, size_t i, size_t j) {
-    return u_src[IX_U(ctx, i, j)] + a * apply_u_laplacian(ctx, u_src, i, j);
-}
-
-// One explicit diffusion step for v-field: v_new = v + a * Laplacian(v).
-static inline float compute_explicit_v_update(const FluidContext* ctx, const float* v_src, float a, size_t i, size_t j) {
-    return v_src[IX_V(ctx, i, j)] + a * apply_v_laplacian(ctx, v_src, i, j);
 }
 
 // One implicit Gauss-Seidel diffusion step for a scalar field.

@@ -16,7 +16,7 @@ typedef struct {
     float* z;                       // Preconditioned residual
 } PcgWorkspace;
 
-// Stopping rule of the pressure solve: max|r| <= max(rtol * max|b|, atol), at most max_iter iterations
+// Stopping rule of a linear solve: max|r| <= max(rtol * max|b|, atol), at most max_iter iterations
 typedef struct {
     float rtol;                     // Tolerance relative to the largest right-hand side term
     float atol;                     // Absolute floor, only reached when the right-hand side is ~0
@@ -29,7 +29,7 @@ typedef enum {
     RUN_BENCHMARK                   // Tight tolerance, physics locked to the scenario's preset
 } RunMode;
 
-// How the last pressure solve ended
+// How a linear solve ended
 typedef enum {
     SOLVE_CONVERGED,                // The true residual met the tolerance
     SOLVE_CAPPED,                   // max_iter was reached first
@@ -47,6 +47,14 @@ typedef struct {
     float rhs;                      // Largest right-hand side term, max |div * cp|
     double solve_ms;                // Wall time of the solve
 } SolveStats;
+
+// Diagnostics of the last diffusion solve
+typedef struct {
+    SolveStatus status;             // How the solve ended
+    size_t iterations;              // Red-black sweeps the solve ran
+    float residual;                 // Upper bound on the final residual, max |r|
+    float rhs;                      // Largest right-hand side term, max |u| and |v| before diffusion
+} DiffusionStats;
 
 // Flux through the domain boundary, per unit depth
 typedef struct {
@@ -75,6 +83,7 @@ struct FluidContext {
     // Solver Settings
     float omega;                    // Over-relaxation factor for pressure solver
     SolveTolerance tol;             // Stopping rule of the pressure solve
+    SolveTolerance diffusion_tol;   // Stopping rule of the diffusion solve
     PressureSolver pressure_solver; // Function pointer to the selected pressure solver
     Preconditioner precondition;    // Function pointer to the selected preconditioner
 
@@ -96,6 +105,7 @@ struct FluidContext {
 
     // Diagnostics
     SolveStats stats;               // Last pressure solve
+    DiffusionStats diffusion_stats; // Last diffusion solve
     float continuity_rms;           // RMS over fluid cells of |net face flux| / U after the last step
     float continuity_max;           // Largest |net face flux| / U over fluid cells after the last step
     MassBalance mass;               // Boundary flux after the last step

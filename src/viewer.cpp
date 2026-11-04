@@ -109,6 +109,13 @@ static FieldRect layout_field(const ImVec2& display, const int width, const int 
              scale * width, scale * height };
 }
 
+// Colour of a solve status in the info overlay
+static ImVec4 status_color(const SolveStatus status) {
+    return status == SOLVE_CONVERGED ? converged_color
+         : status == SOLVE_CAPPED    ? capped_color
+                                     : stalled_color;
+}
+
 // Same polynomial as turbo() in assets/shaders/field.frag
 static ImU32 turbo_color(float value) {
     value = std::clamp(value, 0.0f, 1.0f);
@@ -266,10 +273,7 @@ void Viewer::draw_info_overlay() {
     snprintf(iter_text, sizeof(iter_text), "%d/%d", (int)stats.iterations, (int)ctx->tol.max_iter);
     ImGui::Text("%-10s %-9s", "Iter", iter_text);
     ImGui::SameLine();
-    const ImVec4 status_color = stats.status == SOLVE_CONVERGED ? converged_color
-                              : stats.status == SOLVE_CAPPED    ? capped_color
-                                                                : stalled_color;
-    ImGui::TextColored(status_color, "%-9s", fluid_solve_status_name(stats.status));
+    ImGui::TextColored(status_color(stats.status), "%-9s", fluid_solve_status_name(stats.status));
     if (solver.uses_preconditioner)
         ImGui::TextDisabled("%-10s %d", "Restarts", (int)stats.replacements);
 
@@ -285,6 +289,13 @@ void Viewer::draw_info_overlay() {
     }
 
     ImGui::Text("%-10s %.2f ms", "Solve", stats.solve_ms);
+
+    const DiffusionStats& diffusion = ctx->diffusion_stats;
+    snprintf(iter_text, sizeof(iter_text), "%d/%d", (int)diffusion.iterations, (int)ctx->diffusion_tol.max_iter);
+    ImGui::Text("%-10s %-9s", "Diffusion", iter_text);
+    ImGui::SameLine();
+    ImGui::TextColored(status_color(diffusion.status), "%-9s", fluid_solve_status_name(diffusion.status));
+
     ImGui::Text("%-10s rms %.2e", "Continuity", ctx->continuity_rms);
     ImGui::Text("%-10s max %.2e", "", ctx->continuity_max);
 

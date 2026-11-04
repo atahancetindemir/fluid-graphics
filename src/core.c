@@ -78,67 +78,84 @@ float calculate_max_residual(const FluidContext* ctx, const float* p, const floa
     return max_res;
 }
 
-void diffuse_velocity_explicit(FluidContext* ctx, float* u_dest, float* v_dest, const float* u_src, const float* v_src, float a) {
+float calculate_max_velocity(const FluidContext* ctx, const float* u, const float* v) {
+    float max_velocity = 0.0f;
 
-    // u diffusion
-    #pragma omp parallel for schedule(static)
+    #pragma omp parallel for reduction(max:max_velocity)
+    for (size_t k = 0; k < (ctx->x + 1) * ctx->y; k++)
+        max_velocity = MAX(max_velocity, fabsf(u[k]));
+
+    #pragma omp parallel for reduction(max:max_velocity)
+    for (size_t k = 0; k < ctx->x * (ctx->y + 1); k++)
+        max_velocity = MAX(max_velocity, fabsf(v[k]));
+
+    return max_velocity;
+}
+
+float diffuse_velocity_pass(const FluidContext* ctx, float* u, float* v, const float* u_src, const float* v_src, float a, size_t parity) {
+    float max_change = 0.0f;
+
+    // u (horizontal) velocity diffusion
+    #pragma omp parallel for schedule(static) reduction(max:max_change)
     for (size_t i = 1; i < ctx->x; i++) {
-        for (size_t j = 1; j < ctx->y - 1; j++) {
-            if (ctx->solid[IX(ctx, i-1, j)] || ctx->solid[IX(ctx, i, j)]) {
-                u_dest[IX_U(ctx, i, j)] = 0.0f;
-                continue;
-            }
-            u_dest[IX_U(ctx, i, j)] = compute_explicit_u_update(ctx, u_src, a, i, j);
+        size_t j_start = ((i + parity) % 2 != 0) ? 1 : 2;
+        for (size_t j = j_start; j < ctx->y - 1; j += 2) {
+            if (!u_face_fluid(ctx, i, j)) continue;
+
+            float u_new = compute_implicit_u_update(ctx, u, u_src, a, i, j);
+            max_change = MAX(max_change, fabsf(u_new - u[IX_U(ctx, i, j)]));
+            u[IX_U(ctx, i, j)] = u_new;
         }
     }
 
-    // v diffusion
-    #pragma omp parallel for schedule(static)
+    // v (vertical) velocity diffusion
+    #pragma omp parallel for schedule(static) reduction(max:max_change)
     for (size_t i = 1; i < ctx->x - 1; i++) {
-        for (size_t j = 1; j < ctx->y; j++) {
-            if (ctx->solid[IX(ctx, i, j-1)] || ctx->solid[IX(ctx, i, j)]) {
-                v_dest[IX_V(ctx, i, j)] = 0.0f;
-                continue;
-            }
-            v_dest[IX_V(ctx, i, j)] = compute_explicit_v_update(ctx, v_src, a, i, j);
+        size_t j_start = ((i + parity) % 2 != 0) ? 1 : 2;
+        for (size_t j = j_start; j < ctx->y; j += 2) {
+            if (!v_face_fluid(ctx, i, j)) continue;
+
+            float v_new = compute_implicit_v_update(ctx, v, v_src, a, i, j);
+            max_change = MAX(max_change, fabsf(v_new - v[IX_V(ctx, i, j)]));
+            v[IX_V(ctx, i, j)] = v_new;
         }
     }
+
+    return max_change;
 }
 
 void diffuse_velocity_implicit(FluidContext* ctx, float* u_dest, float* v_dest, const float* u_src, const float* v_src, float a) {
 
-    mat_cpy(u_dest, (float*)u_src, ctx->x + 1, ctx->y);
-    mat_cpy(v_dest, (float*)v_src, ctx->x, ctx->y + 1);
+    mat_cpy(u_dest, u_src, ctx->x + 1, ctx->y);
+    mat_cpy(v_dest, v_src, ctx->x, ctx->y + 1);
 
-    for (size_t iter = 0; iter < DIFFUSE_ITER; iter++) {
+    float rhs = calculate_max_velocity(ctx, u_src, v_src);
+    float target = MAX(ctx->diffusion_tol.rtol * rhs, ctx->diffusion_tol.atol);
+    float residual = 0.0f;
+    size_t iterations = 0;
 
-        // u (horizontal) velocity diffusion
-        for (size_t i = 1; i < ctx->x; i++) {
-            for (size_t j = 1; j < ctx->y - 1; j++) {
-                if (ctx->solid[IX(ctx, i - 1, j)] || ctx->solid[IX(ctx, i, j)]) {
-                    continue;
-                }
-                u_dest[IX_U(ctx, i, j)] = compute_implicit_u_update(ctx, u_dest, u_src, a, i, j);
-            }
-        }
+    do {
+        diffuse_velocity_pass(ctx, u_dest, v_dest, u_src, v_src, a, 0);
+        float black_change = diffuse_velocity_pass(ctx, u_dest, v_dest, u_src, v_src, a, 1);
 
-        // v (vertical) velocity diffusion
-        for (size_t i = 1; i < ctx->x - 1; i++) {
-            for (size_t j = 1; j < ctx->y; j++) {
-                if (ctx->solid[IX(ctx, i, j - 1)] || ctx->solid[IX(ctx, i, j)]) {
-                    continue;
-                }
-                v_dest[IX_V(ctx, i, j)] = compute_implicit_v_update(ctx, v_dest, v_src, a, i, j);
-            }
-        }
-    }
+        // Residual between the passes: zero on red faces, (1 + 4a) times the change on black ones
+        residual = (1.0f + 4.0f * a) * black_change;
+        iterations++;
+    } while (residual > target && iterations < ctx->diffusion_tol.max_iter);
+
+    ctx->diffusion_stats = (DiffusionStats){
+        .status = residual <= target ? SOLVE_CONVERGED : SOLVE_CAPPED,
+        .iterations = iterations,
+        .residual = residual,
+        .rhs = rhs,
+    };
 }
 
 void diffuse_velocity(FluidContext* ctx, float* u_dest, float* v_dest, const float* u_src, const float* v_src) {
     float kinematic_visc = ctx->visc / ctx->dens;
     float a = ctx->dt * kinematic_visc / (ctx->dx * ctx->dx);
 
-    a < 0.25 ? diffuse_velocity_explicit(ctx, u_dest, v_dest, u_src, v_src, a) : diffuse_velocity_implicit(ctx, u_dest, v_dest, u_src, v_src, a);
+    diffuse_velocity_implicit(ctx, u_dest, v_dest, u_src, v_src, a);
 }
 
 void diffuse_scalar_explicit(FluidContext* ctx, float* dest, const float* src, float a) {
@@ -630,6 +647,7 @@ FluidContext* fluid_create_context(size_t res_x, size_t res_y, float dt, float d
     ctx->dens= dens;
     ctx->visc = visc;
     ctx->tol = tol;
+    ctx->diffusion_tol = (SolveTolerance){ DIFFUSE_RTOL, DIFFUSE_ATOL, DIFFUSE_MAX_ITER };
 
     ctx->u = (float*)malloc((res_x + 1) * res_y * sizeof(float));
     ctx->v = (float*)malloc(res_x * (res_y + 1) * sizeof(float));
@@ -679,6 +697,7 @@ void fluid_reset_context(FluidContext* ctx) {
     memset(ctx->cg.z, 0, ctx->num_cells * sizeof(float));
 
     memset(&ctx->stats, 0, sizeof(ctx->stats));
+    memset(&ctx->diffusion_stats, 0, sizeof(ctx->diffusion_stats));
     ctx->continuity_rms = 0.0f;
     ctx->continuity_max = 0.0f;
     memset(&ctx->mass, 0, sizeof(ctx->mass));

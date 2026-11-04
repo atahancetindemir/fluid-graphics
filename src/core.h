@@ -16,13 +16,16 @@ float calculate_max_rhs(const FluidContext* ctx, const float* div);
 // Residual level at which a pressure solve counts as converged, max(rtol * rhs, atol).
 float calculate_residual_target(const FluidContext* ctx, float rhs);
 
-// Explicit diffusion of velocity field.
-void diffuse_velocity_explicit(FluidContext* ctx, float* u_dest, float* v_dest, const float* u_src, const float* v_src, float a);
+// Largest velocity component over every face, max |u| and |v|.
+float calculate_max_velocity(const FluidContext* ctx, const float* u, const float* v);
 
-// Implicit diffusion of velocity field.
+// Updates the red (parity 0) or black (parity 1) faces of the implicit velocity diffusion and returns the largest change.
+float diffuse_velocity_pass(const FluidContext* ctx, float* u, float* v, const float* u_src, const float* v_src, float a, size_t parity);
+
+// Solves the implicit (backward Euler) velocity diffusion using Red-Black Gauss-Seidel.
 void diffuse_velocity_implicit(FluidContext* ctx, float* u_dest, float* v_dest, const float* u_src, const float* v_src, float a);
 
-// Compute the diffusion coefficient and choose explicit or implicit velocity diffusion.
+// Computes the diffusion number and diffuses the velocity field implicitly.
 void diffuse_velocity(FluidContext* ctx, float* u_dest, float* v_dest, const float* u_src, const float* v_src);
 
 // Explicit diffusion of scalar field.
