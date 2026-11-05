@@ -249,6 +249,7 @@ void Viewer::draw_info_overlay() {
     ImGui::Text("%-10s %.2f", "Re", fluid_reynolds(ctx, params));
     ImGui::Text("%-10s %.2e", "Viscosity", ctx->visc);
     ImGui::Text("%-10s %.4f", "dt", ctx->dt);
+    ImGui::Text("%-10s max %.2f  mean %.2f", "Courant", ctx->courant_max, ctx->courant_mean);
     ImGui::Text("%-10s %llu", "Step", (unsigned long long)ctx->step);
     ImGui::Text("%-10s %.3f s", "Time", ctx->time);
     ImGui::Text("%-10s %.1f (%.2f ms/frame)", "FPS", io.Framerate, 1000.0f / io.Framerate);

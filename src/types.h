@@ -109,6 +109,8 @@ struct FluidContext {
     float continuity_rms;           // RMS over fluid cells of |net face flux| / U after the last step
     float continuity_max;           // Largest |net face flux| / U over fluid cells after the last step
     MassBalance mass;               // Boundary flux after the last step
+    float courant_max;              // Largest cell Courant number after the last step
+    float courant_mean;             // Mean cell Courant number over fluid cells after the last step
 };
 
 // Scenario Parameters

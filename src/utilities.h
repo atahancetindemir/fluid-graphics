@@ -231,6 +231,47 @@ static inline float bilinear_interp(float sx0, float sx1, float sy0, float sy1, 
     return sx0 * (sy0 * f00 + sy1 * f01) + sx1 * (sy0 * f10 + sy1 * f11);
 }
 
+// Horizontal velocity at (x, y) in cell units, with the centre of cell (i, j) at (i, j).
+static inline float sample_u(const FluidContext* ctx, const float* u, float x, float y) {
+    // u face (i, j) sits at (i - 0.5, j)
+    float idx_x = MIN(MAX(x + 0.5f, 0.5f), (float)ctx->x - 0.5f);
+    float idx_y = MIN(MAX(y, 0.5f), (float)ctx->y - 1.5f);
+
+    int i0 = (int)idx_x;
+    int j0 = (int)idx_y;
+    float sx1 = idx_x - (float)i0;
+    float sy1 = idx_y - (float)j0;
+
+    return bilinear_interp(1.0f - sx1, sx1, 1.0f - sy1, sy1, u[IX_U(ctx, i0, j0)], u[IX_U(ctx, i0, j0 + 1)],
+                           u[IX_U(ctx, i0 + 1, j0)], u[IX_U(ctx, i0 + 1, j0 + 1)]);
+}
+
+// Vertical velocity at (x, y) in cell units, with the centre of cell (i, j) at (i, j).
+static inline float sample_v(const FluidContext* ctx, const float* v, float x, float y) {
+    // v face (i, j) sits at (i, j - 0.5)
+    float idx_x = MIN(MAX(x, 0.5f), (float)ctx->x - 1.5f);
+    float idx_y = MIN(MAX(y + 0.5f, 0.5f), (float)ctx->y - 0.5f);
+
+    int i0 = (int)idx_x;
+    int j0 = (int)idx_y;
+    float sx1 = idx_x - (float)i0;
+    float sy1 = idx_y - (float)j0;
+
+    return bilinear_interp(1.0f - sx1, sx1, 1.0f - sy1, sy1, v[IX_V(ctx, i0, j0)], v[IX_V(ctx, i0, j0 + 1)],
+                           v[IX_V(ctx, i0 + 1, j0)], v[IX_V(ctx, i0 + 1, j0 + 1)]);
+}
+
+// Traces (x, y) back along the velocity field over dt with midpoint RK2, giving the departure point.
+static inline void backtrace(const FluidContext* ctx, const float* u, const float* v, float x, float y, float dt,
+                             float* x_dep, float* y_dep) {
+    float scale = dt / ctx->dx;
+    float x_mid = x - 0.5f * scale * sample_u(ctx, u, x, y);
+    float y_mid = y - 0.5f * scale * sample_v(ctx, v, x, y);
+
+    *x_dep = x - scale * sample_u(ctx, u, x_mid, y_mid);
+    *y_dep = y - scale * sample_v(ctx, v, x_mid, y_mid);
+}
+
 // Initializes rng with a seed
 static inline void rng_init_seed(uint32_t seed) {
     srand(seed);

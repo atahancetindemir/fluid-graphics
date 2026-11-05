@@ -201,15 +201,9 @@ void advect_scalar(FluidContext* ctx, float* dest, const float* src, float* u, f
     for (size_t i = 1; i < ctx->x - 1; i++) {
         for (size_t j = 1; j < ctx->y - 1; j++) {
 
-            // Calculate the average velocity (i, j) at the center of the cell.
-            // Since the u (horizontal) and v (vertical) velocities are at the edges, their average will be at the center.
-            float u_avg = (u[IX_U(ctx, i, j)] + u[IX_U(ctx, i + 1, j)]) * 0.5f;
-            float v_avg = (v[IX_V(ctx, i, j)] + v[IX_V(ctx, i, j + 1)]) * 0.5f;
-
-            // Backtracing
-            // We use indices like coordinates.
-            float src_x = (float)i - ctx->dt * u_avg / ctx->dx;
-            float src_y = (float)j - ctx->dt * v_avg / ctx->dx;
+            // Backtracing from the cell centre
+            float src_x, src_y;
+            backtrace(ctx, u, v, (float)i, (float)j, ctx->dt, &src_x, &src_y);
 
             // Clamp to boundary
             if (src_x < 0.5f)
@@ -249,88 +243,24 @@ void advect_scalar(FluidContext* ctx, float* dest, const float* src, float* u, f
 void advect_velocity(FluidContext* ctx, float* u_dest, float* v_dest, const float* u_src, const float* v_src) {
 
     // u (horizontal) velocity update
-    // u vectors are located on the vertical edges. Position: (i, j + 0.5)
+    // u vectors are located on the vertical edges. Position: (i - 0.5, j)
     #pragma omp parallel for schedule(static)
     for (size_t i = 1; i < ctx->x; i++) {
         for (size_t j = 1; j < ctx->y - 1; j++) {
-
-            float u = u_src[IX_U(ctx, i, j)];
-            // To find the velocity v at point u, take the average of the 4 v's around it.
-            float v = (v_src[IX_V(ctx, i - 1, j)] + v_src[IX_V(ctx, i, j)] + v_src[IX_V(ctx, i - 1, j + 1)] + v_src[IX_V(ctx, i, j + 1)]) * 0.25f;
-
-            // Backtracking
-            float src_x = (float)i - ctx->dt * u / ctx->dx;
-            float src_y = ((float)j + 0.5f) - ctx->dt * v / ctx->dx;
-
-            // Since the u-grid is shifted by 0.5 on the Y-axis, we subtract this from the index calculation.
-            float idx_x = src_x;
-            float idx_y = src_y - 0.5f;
-
-            // Clamp for u
-            if (idx_x < 0.5f)
-                idx_x = 0.5f;
-            if (idx_x > ctx->x - 0.5f)
-                idx_x = ctx->x - 0.5f;
-            if (idx_y < 0.5f)
-                idx_y = 0.5f;
-            if (idx_y > ctx->y - 1.5f)
-                idx_y = ctx->y - 1.5f;
-
-            int i0 = (int)idx_x;
-            int i1 = i0 + 1;
-            int j0 = (int)idx_y;
-            int j1 = j0 + 1;
-
-            float sx1 = idx_x - (float)i0;
-            float sx0 = 1.0f - sx1;
-            float sy1 = idx_y - (float)j0;
-            float sy0 = 1.0f - sy1;
-
-            // Calculate the new value of u using bilinear interpolation.
-            u_dest[IX_U(ctx, i, j)] = bilinear_interp(sx0, sx1, sy0, sy1, u_src[IX_U(ctx, i0, j0)], u_src[IX_U(ctx, i0, j1)], u_src[IX_U(ctx, i1, j0)], u_src[IX_U(ctx, i1, j1)]);
+            float src_x, src_y;
+            backtrace(ctx, u_src, v_src, (float)i - 0.5f, (float)j, ctx->dt, &src_x, &src_y);
+            u_dest[IX_U(ctx, i, j)] = sample_u(ctx, u_src, src_x, src_y);
         }
     }
 
     // v (vertical) velocity update
-    // v vectors are located on the horizontal edges. Position: (i + 0.5, j)
+    // v vectors are located on the horizontal edges. Position: (i, j - 0.5)
     #pragma omp parallel for schedule(static)
     for (size_t i = 1; i < ctx->x - 1; i++) {
         for (size_t j = 1; j < ctx->y; j++) {
-
-            // To find the velocity u at point v, take the average of the 4 u's around it.
-            float u = (u_src[IX_U(ctx, i, j - 1)] + u_src[IX_U(ctx, i + 1, j - 1)] + u_src[IX_U(ctx, i, j)] + u_src[IX_U(ctx, i + 1, j)]) * 0.25f;
-            float v = v_src[IX_V(ctx, i, j)];
-
-            // Backtracking
-            float src_x = ((float)i + 0.5f) - ctx->dt * u / ctx->dx;
-            float src_y = (float)j - ctx->dt * v / ctx->dx;
-
-            // Since the v-grid is shifted by 0.5 on the X-axis, we subtract this from the index calculation.
-            float idx_x = src_x - 0.5f;
-            float idx_y = src_y;
-
-            // Clamp for v
-            if (idx_x < 0.5f)
-                idx_x = 0.5f;
-            if (idx_x > ctx->x - 1.5f)
-                idx_x = ctx->x - 1.5f;
-            if (idx_y < 0.5f)
-                idx_y = 0.5f;
-            if (idx_y > ctx->y - 0.5f)
-                idx_y = ctx->y - 0.5f;
-
-            int i0 = (int)idx_x;
-            int i1 = i0 + 1;
-            int j0 = (int)idx_y;
-            int j1 = j0 + 1;
-
-            float sx1 = idx_x - (float)i0;
-            float sx0 = 1.0f - sx1;
-            float sy1 = idx_y - (float)j0;
-            float sy0 = 1.0f - sy1;
-
-            // Calculate the new value of v using bilinear interpolation.
-            v_dest[IX_V(ctx, i, j)] = bilinear_interp(sx0, sx1, sy0, sy1, v_src[IX_V(ctx, i0, j0)], v_src[IX_V(ctx, i0, j1)], v_src[IX_V(ctx, i1, j0)], v_src[IX_V(ctx, i1, j1)]);
+            float src_x, src_y;
+            backtrace(ctx, u_src, v_src, (float)i, (float)j - 0.5f, ctx->dt, &src_x, &src_y);
+            v_dest[IX_V(ctx, i, j)] = sample_v(ctx, v_src, src_x, src_y);
         }
     }
 }
@@ -701,6 +631,8 @@ void fluid_reset_context(FluidContext* ctx) {
     ctx->continuity_rms = 0.0f;
     ctx->continuity_max = 0.0f;
     memset(&ctx->mass, 0, sizeof(ctx->mass));
+    ctx->courant_max = 0.0f;
+    ctx->courant_mean = 0.0f;
 }
 
 const char* fluid_solve_status_name(SolveStatus status) {
@@ -861,6 +793,29 @@ void measure_mass_balance(FluidContext* ctx) {
     };
 }
 
+void measure_courant(FluidContext* ctx) {
+    float scale = 0.5f * ctx->dt / ctx->dx;
+    double sum = 0.0;
+    size_t fluid_cells = 0;
+    float max_courant = 0.0f;
+
+    #pragma omp parallel for schedule(static) reduction(+:sum, fluid_cells) reduction(max:max_courant)
+    for (size_t i = 1; i < ctx->x - 1; i++) {
+        for (size_t j = 1; j < ctx->y - 1; j++) {
+            if (ctx->solid[IX(ctx, i, j)]) continue;
+
+            float courant = scale * (fabsf(ctx->u[IX_U(ctx, i, j)]) + fabsf(ctx->u[IX_U(ctx, i + 1, j)])
+                                   + fabsf(ctx->v[IX_V(ctx, i, j)]) + fabsf(ctx->v[IX_V(ctx, i, j + 1)]));
+            sum += courant;
+            fluid_cells++;
+            max_courant = MAX(max_courant, courant);
+        }
+    }
+
+    ctx->courant_mean = fluid_cells ? (float)(sum / (double)fluid_cells) : 0.0f;
+    ctx->courant_max = max_courant;
+}
+
 void fluid_step(FluidContext* ctx, ScenarioParams p, Scenario s) {
 
     // Sources
@@ -909,6 +864,7 @@ void fluid_step(FluidContext* ctx, ScenarioParams p, Scenario s) {
 
     measure_continuity(ctx, p);
     measure_mass_balance(ctx);
+    measure_courant(ctx);
 
     ctx->step++;
     ctx->time += ctx->dt;

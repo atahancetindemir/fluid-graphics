@@ -56,6 +56,9 @@ void measure_continuity(FluidContext* ctx, ScenarioParams p);
 // Measures the inflow, outflow and net outflow per side of the domain into ctx->mass.
 void measure_mass_balance(FluidContext* ctx);
 
+// Measures the cell Courant number, 0.5 * dt / dx * sum of |face velocity|, into ctx->courant_max and ctx->courant_mean.
+void measure_courant(FluidContext* ctx);
+
 // Stores the outcome of the pressure solve that just finished in ctx->stats and prints it in debug builds.
 void record_solve_stats(FluidContext* ctx, const char* tag, SolveStats stats, double start_time);
 
