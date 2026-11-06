@@ -40,8 +40,14 @@ void diffuse_scalar(FluidContext* ctx, float* dest, const float* src);
 // Advect the scalar field with given velocities using semi-Lagrangian advection.
 void advect_scalar(FluidContext* ctx, float* dest, const float* src, float* u, float* v);
 
+// Advects the scalar field with the MacCormack scheme and its limiter (Selle et al. 2008).
+void advect_scalar_maccormack(FluidContext* ctx, float* dest, const float* src, float* u, float* v);
+
 // Advects the velocity field with self-advection using semi-Lagrangian advection.
 void advect_velocity(FluidContext* ctx, float* u_dest, float* v_dest, const float* u_src, const float* v_src);
+
+// Advects the velocity field with self-advection using the MacCormack scheme and its limiter (Selle et al. 2008).
+void advect_velocity_maccormack(FluidContext* ctx, float* u_dest, float* v_dest, const float* u_src, const float* v_src);
 
 // Computes the divergence of the velocity field.
 void compute_divergence(FluidContext* ctx, float* u, float* v);

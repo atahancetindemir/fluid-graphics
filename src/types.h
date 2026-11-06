@@ -16,6 +16,19 @@ typedef struct {
     float* z;                       // Preconditioned residual
 } PcgWorkspace;
 
+// MacCormack advection workspace, used by u, v and smoke in turn
+typedef struct {
+    float* hat;                     // Forward semi-Lagrangian step
+    float* lo;                      // Smallest source value around each departure point
+    float* hi;                      // Largest source value around each departure point
+} MacCormackWorkspace;
+
+// Advection scheme of velocity and smoke
+typedef enum {
+    ADVECT_SEMI_LAGRANGIAN,         // One backtrace and interpolation, first order
+    ADVECT_MACCORMACK               // Forward and reverse step with a limiter (Selle et al. 2008), second order where smooth
+} AdvectionScheme;
+
 // Stopping rule of a linear solve: max|r| <= max(rtol * max|b|, atol), at most max_iter iterations
 typedef struct {
     float rtol;                     // Tolerance relative to the largest right-hand side term
@@ -86,6 +99,7 @@ struct FluidContext {
     SolveTolerance diffusion_tol;   // Stopping rule of the diffusion solve
     PressureSolver pressure_solver; // Function pointer to the selected pressure solver
     Preconditioner precondition;    // Function pointer to the selected preconditioner
+    AdvectionScheme advection;      // Scheme of velocity and smoke advection
 
     // State
     float* u;                       // Horizontal velocity
@@ -102,6 +116,7 @@ struct FluidContext {
     float* v_prev;                  // Ping-pong buffer for vertical velocity
     float* smoke_prev;              // Ping-pong buffer for smoke
     PcgWorkspace cg;                // Conjugate Gradient vectors
+    MacCormackWorkspace mc;         // MacCormack advection buffers
 
     // Diagnostics
     SolveStats stats;               // Last pressure solve

@@ -203,39 +203,44 @@ void advect_scalar(FluidContext* ctx, float* dest, const float* src, float* u, f
 
             // Backtracing from the cell centre
             float src_x, src_y;
-            backtrace(ctx, u, v, (float)i, (float)j, ctx->dt, &src_x, &src_y);
+            backtrace(ctx, u, v, (float)i, (float)j, sample_u_centered(ctx, u, i, j), sample_v_centered(ctx, v, i, j),
+                      ctx->dt, &src_x, &src_y);
+            dest[IX(ctx, i, j)] = sample_scalar(ctx, src, src_x, src_y, src[IX(ctx, i, j)]);
+        }
+    }
+}
 
-            // Clamp to boundary
-            if (src_x < 0.5f)
-                src_x = 0.5f;
-            if (src_x > ctx->x - 1.5f)
-                src_x = ctx->x - 1.5f;
-            if (src_y < 0.5f)
-                src_y = 0.5f;
-            if (src_y > ctx->y - 1.5f)
-                src_y = ctx->y - 1.5f;
+void advect_scalar_maccormack(FluidContext* ctx, float* dest, const float* src, float* u, float* v) {
+    float* hat = ctx->mc.hat;
+    float* lo = ctx->mc.lo;
+    float* hi = ctx->mc.hi;
 
-            // Identify the surrounding 4 cells for bilinear interpolation.
-            int i0 = (int)src_x;
-            int i1 = i0 + 1;
-            int j0 = (int)src_y;
-            int j1 = j0 + 1;
+    // Forward step, with the source range around each departure point
+    mat_cpy(hat, src, ctx->x, ctx->y);
+    #pragma omp parallel for schedule(static)
+    for (size_t i = 1; i < ctx->x - 1; i++) {
+        for (size_t j = 1; j < ctx->y - 1; j++) {
+            size_t k = IX(ctx, i, j);
+            float src_x, src_y;
+            backtrace(ctx, u, v, (float)i, (float)j, sample_u_centered(ctx, u, i, j), sample_v_centered(ctx, v, i, j),
+                      ctx->dt, &src_x, &src_y);
+            // Next to solids and outer cells the range collapses to the first-order value
+            if (!sample_scalar_range(ctx, src, src_x, src_y, src[k], &hat[k], &lo[k], &hi[k]))
+                lo[k] = hi[k] = hat[k];
+        }
+    }
 
-            // Interpolation weights
-            float sx1 = src_x - (float)i0;
-            float sx0 = 1.0f - sx1;
-            float sy1 = src_y - (float)j0;
-            float sy0 = 1.0f - sy1;
-
-            // Solid samples take the cell's own value
-            const float own = src[IX(ctx, i, j)];
-            const float s00 = ctx->solid[IX(ctx, i0, j0)] ? own : src[IX(ctx, i0, j0)];
-            const float s01 = ctx->solid[IX(ctx, i0, j1)] ? own : src[IX(ctx, i0, j1)];
-            const float s10 = ctx->solid[IX(ctx, i1, j0)] ? own : src[IX(ctx, i1, j0)];
-            const float s11 = ctx->solid[IX(ctx, i1, j1)] ? own : src[IX(ctx, i1, j1)];
-
-            // Weighted average of 4 cells
-            dest[IX(ctx, i, j)] = bilinear_interp(sx0, sx1, sy0, sy1, s00, s01, s10, s11);
+    // Reverse step from the forward result, then the correction clamped to the source range
+    #pragma omp parallel for schedule(static)
+    for (size_t i = 1; i < ctx->x - 1; i++) {
+        for (size_t j = 1; j < ctx->y - 1; j++) {
+            size_t k = IX(ctx, i, j);
+            float dst_x, dst_y, back, back_lo, back_hi;
+            backtrace(ctx, u, v, (float)i, (float)j, sample_u_centered(ctx, u, i, j), sample_v_centered(ctx, v, i, j),
+                      -ctx->dt, &dst_x, &dst_y);
+            int inner = sample_scalar_range(ctx, hat, dst_x, dst_y, hat[k], &back, &back_lo, &back_hi);
+            float corrected = hat[k] + 0.5f * (src[k] - back);
+            dest[k] = inner ? MIN(MAX(corrected, lo[k]), hi[k]) : hat[k];
         }
     }
 }
@@ -248,7 +253,8 @@ void advect_velocity(FluidContext* ctx, float* u_dest, float* v_dest, const floa
     for (size_t i = 1; i < ctx->x; i++) {
         for (size_t j = 1; j < ctx->y - 1; j++) {
             float src_x, src_y;
-            backtrace(ctx, u_src, v_src, (float)i - 0.5f, (float)j, ctx->dt, &src_x, &src_y);
+            backtrace(ctx, u_src, v_src, (float)i - 0.5f, (float)j, u_src[IX_U(ctx, i, j)], sample_v_at_u_face(ctx, v_src, i, j),
+                      ctx->dt, &src_x, &src_y);
             u_dest[IX_U(ctx, i, j)] = sample_u(ctx, u_src, src_x, src_y);
         }
     }
@@ -259,8 +265,73 @@ void advect_velocity(FluidContext* ctx, float* u_dest, float* v_dest, const floa
     for (size_t i = 1; i < ctx->x - 1; i++) {
         for (size_t j = 1; j < ctx->y; j++) {
             float src_x, src_y;
-            backtrace(ctx, u_src, v_src, (float)i, (float)j - 0.5f, ctx->dt, &src_x, &src_y);
+            backtrace(ctx, u_src, v_src, (float)i, (float)j - 0.5f, sample_u_at_v_face(ctx, u_src, i, j), v_src[IX_V(ctx, i, j)],
+                      ctx->dt, &src_x, &src_y);
             v_dest[IX_V(ctx, i, j)] = sample_v(ctx, v_src, src_x, src_y);
+        }
+    }
+}
+
+void advect_velocity_maccormack(FluidContext* ctx, float* u_dest, float* v_dest, const float* u_src, const float* v_src) {
+    float* hat = ctx->mc.hat;
+    float* lo = ctx->mc.lo;
+    float* hi = ctx->mc.hi;
+
+    // u: forward step, with the source range around each departure point
+    mat_cpy(hat, u_src, ctx->x + 1, ctx->y);
+    #pragma omp parallel for schedule(static)
+    for (size_t i = 1; i < ctx->x; i++) {
+        for (size_t j = 1; j < ctx->y - 1; j++) {
+            size_t k = IX_U(ctx, i, j);
+            float src_x, src_y;
+            backtrace(ctx, u_src, v_src, (float)i - 0.5f, (float)j, u_src[k], sample_v_at_u_face(ctx, v_src, i, j),
+                      ctx->dt, &src_x, &src_y);
+            // Next to walls and outer faces the range collapses to the first-order value
+            if (!sample_u_range(ctx, u_src, src_x, src_y, &hat[k], &lo[k], &hi[k]))
+                lo[k] = hi[k] = hat[k];
+        }
+    }
+
+    // u: reverse step from the forward result, then the correction clamped to the source range
+    #pragma omp parallel for schedule(static)
+    for (size_t i = 1; i < ctx->x; i++) {
+        for (size_t j = 1; j < ctx->y - 1; j++) {
+            size_t k = IX_U(ctx, i, j);
+            float dst_x, dst_y, back, back_lo, back_hi;
+            backtrace(ctx, u_src, v_src, (float)i - 0.5f, (float)j, u_src[k], sample_v_at_u_face(ctx, v_src, i, j),
+                      -ctx->dt, &dst_x, &dst_y);
+            int inner = sample_u_range(ctx, hat, dst_x, dst_y, &back, &back_lo, &back_hi);
+            float corrected = hat[k] + 0.5f * (u_src[k] - back);
+            u_dest[k] = inner ? MIN(MAX(corrected, lo[k]), hi[k]) : hat[k];
+        }
+    }
+
+    // v: forward step, with the source range around each departure point
+    mat_cpy(hat, v_src, ctx->x, ctx->y + 1);
+    #pragma omp parallel for schedule(static)
+    for (size_t i = 1; i < ctx->x - 1; i++) {
+        for (size_t j = 1; j < ctx->y; j++) {
+            size_t k = IX_V(ctx, i, j);
+            float src_x, src_y;
+            backtrace(ctx, u_src, v_src, (float)i, (float)j - 0.5f, sample_u_at_v_face(ctx, u_src, i, j), v_src[k],
+                      ctx->dt, &src_x, &src_y);
+            // Next to walls and outer faces the range collapses to the first-order value
+            if (!sample_v_range(ctx, v_src, src_x, src_y, &hat[k], &lo[k], &hi[k]))
+                lo[k] = hi[k] = hat[k];
+        }
+    }
+
+    // v: reverse step from the forward result, then the correction clamped to the source range
+    #pragma omp parallel for schedule(static)
+    for (size_t i = 1; i < ctx->x - 1; i++) {
+        for (size_t j = 1; j < ctx->y; j++) {
+            size_t k = IX_V(ctx, i, j);
+            float dst_x, dst_y, back, back_lo, back_hi;
+            backtrace(ctx, u_src, v_src, (float)i, (float)j - 0.5f, sample_u_at_v_face(ctx, u_src, i, j), v_src[k],
+                      -ctx->dt, &dst_x, &dst_y);
+            int inner = sample_v_range(ctx, hat, dst_x, dst_y, &back, &back_lo, &back_hi);
+            float corrected = hat[k] + 0.5f * (v_src[k] - back);
+            v_dest[k] = inner ? MIN(MAX(corrected, lo[k]), hi[k]) : hat[k];
         }
     }
 }
@@ -578,6 +649,7 @@ FluidContext* fluid_create_context(size_t res_x, size_t res_y, float dt, float d
     ctx->visc = visc;
     ctx->tol = tol;
     ctx->diffusion_tol = (SolveTolerance){ DIFFUSE_RTOL, DIFFUSE_ATOL, DIFFUSE_MAX_ITER };
+    ctx->advection = ADVECT_MACCORMACK;
 
     ctx->u = (float*)malloc((res_x + 1) * res_y * sizeof(float));
     ctx->v = (float*)malloc(res_x * (res_y + 1) * sizeof(float));
@@ -594,6 +666,12 @@ FluidContext* fluid_create_context(size_t res_x, size_t res_y, float dt, float d
     ctx->cg.d = (float*)malloc(ctx->num_cells * sizeof(float));
     ctx->cg.q = (float*)malloc(ctx->num_cells * sizeof(float));
     ctx->cg.z = (float*)malloc(ctx->num_cells * sizeof(float));
+
+    // Sized for the larger of the u and v grids
+    size_t mc_count = MAX((res_x + 1) * res_y, res_x * (res_y + 1));
+    ctx->mc.hat = (float*)malloc(mc_count * sizeof(float));
+    ctx->mc.lo = (float*)malloc(mc_count * sizeof(float));
+    ctx->mc.hi = (float*)malloc(mc_count * sizeof(float));
 
     // Which fields get zeroed lives in exactly one place: fluid_reset_context.
     fluid_reset_context(ctx);
@@ -625,6 +703,11 @@ void fluid_reset_context(FluidContext* ctx) {
     memset(ctx->cg.d, 0, ctx->num_cells * sizeof(float));
     memset(ctx->cg.q, 0, ctx->num_cells * sizeof(float));
     memset(ctx->cg.z, 0, ctx->num_cells * sizeof(float));
+
+    size_t mc_count = MAX(u_count, v_count);
+    memset(ctx->mc.hat, 0, mc_count * sizeof(float));
+    memset(ctx->mc.lo, 0, mc_count * sizeof(float));
+    memset(ctx->mc.hi, 0, mc_count * sizeof(float));
 
     memset(&ctx->stats, 0, sizeof(ctx->stats));
     memset(&ctx->diffusion_stats, 0, sizeof(ctx->diffusion_stats));
@@ -732,6 +815,10 @@ void fluid_destroy_context(FluidContext* ctx) {
     free(ctx->cg.q);
     free(ctx->cg.z);
 
+    free(ctx->mc.hat);
+    free(ctx->mc.lo);
+    free(ctx->mc.hi);
+
     free(ctx);
 }
 
@@ -823,7 +910,10 @@ void fluid_step(FluidContext* ctx, ScenarioParams p, Scenario s) {
     s.apply_boundaries(ctx, p);
 
     // Velocity Advection
-    advect_velocity(ctx, ctx->u_prev, ctx->v_prev, ctx->u, ctx->v);
+    if (ctx->advection == ADVECT_MACCORMACK)
+        advect_velocity_maccormack(ctx, ctx->u_prev, ctx->v_prev, ctx->u, ctx->v);
+    else
+        advect_velocity(ctx, ctx->u_prev, ctx->v_prev, ctx->u, ctx->v);
     
     // Swap pointers
     SWAP_PTR(ctx->u, ctx->u_prev);
@@ -856,7 +946,10 @@ void fluid_step(FluidContext* ctx, ScenarioParams p, Scenario s) {
 
     // Scalar Advection
     memcpy(ctx->smoke_prev, ctx->smoke, ctx->num_cells * sizeof(float));
-    advect_scalar(ctx, ctx->smoke_prev, ctx->smoke, ctx->u, ctx->v);
+    if (ctx->advection == ADVECT_MACCORMACK)
+        advect_scalar_maccormack(ctx, ctx->smoke_prev, ctx->smoke, ctx->u, ctx->v);
+    else
+        advect_scalar(ctx, ctx->smoke_prev, ctx->smoke, ctx->u, ctx->v);
     
     SWAP_PTR(ctx->smoke, ctx->smoke_prev);
 

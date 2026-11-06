@@ -147,6 +147,16 @@ static inline float sample_v_centered(const FluidContext* ctx, const float* v, s
     return 0.5f * (v[IX_V(ctx, i, j)] + v[IX_V(ctx, i, j + 1)]);
 }
 
+// Vertical velocity at u face (i, j), the average of the four v faces around it.
+static inline float sample_v_at_u_face(const FluidContext* ctx, const float* v, size_t i, size_t j) {
+    return 0.25f * (v[IX_V(ctx, i - 1, j)] + v[IX_V(ctx, i, j)] + v[IX_V(ctx, i - 1, j + 1)] + v[IX_V(ctx, i, j + 1)]);
+}
+
+// Horizontal velocity at v face (i, j), the average of the four u faces around it.
+static inline float sample_u_at_v_face(const FluidContext* ctx, const float* u, size_t i, size_t j) {
+    return 0.25f * (u[IX_U(ctx, i, j - 1)] + u[IX_U(ctx, i + 1, j - 1)] + u[IX_U(ctx, i, j)] + u[IX_U(ctx, i + 1, j)]);
+}
+
 // One explicit diffusion step for a scalar field: u_new = u + a * Laplacian(u).
 static inline float compute_explicit_scalar_update(const FluidContext* ctx, const float* src, float a, size_t i, size_t j) {
     return src[IX(ctx, i, j)] + a * apply_scalar_laplacian(ctx, src, i, j);
@@ -231,16 +241,22 @@ static inline float bilinear_interp(float sx0, float sx1, float sy0, float sy1, 
     return sx0 * (sy0 * f00 + sy1 * f01) + sx1 * (sy0 * f10 + sy1 * f11);
 }
 
+// Clamps index coordinates to [0.5, max_x] x [0.5, max_y] and gives the lower-left node and the upper weights.
+static inline void bilinear_stencil(float idx_x, float idx_y, float max_x, float max_y, int* i0, int* j0, float* sx1, float* sy1) {
+    idx_x = MIN(MAX(idx_x, 0.5f), max_x);
+    idx_y = MIN(MAX(idx_y, 0.5f), max_y);
+    *i0 = (int)idx_x;
+    *j0 = (int)idx_y;
+    *sx1 = idx_x - (float)*i0;
+    *sy1 = idx_y - (float)*j0;
+}
+
 // Horizontal velocity at (x, y) in cell units, with the centre of cell (i, j) at (i, j).
 static inline float sample_u(const FluidContext* ctx, const float* u, float x, float y) {
+    int i0, j0;
+    float sx1, sy1;
     // u face (i, j) sits at (i - 0.5, j)
-    float idx_x = MIN(MAX(x + 0.5f, 0.5f), (float)ctx->x - 0.5f);
-    float idx_y = MIN(MAX(y, 0.5f), (float)ctx->y - 1.5f);
-
-    int i0 = (int)idx_x;
-    int j0 = (int)idx_y;
-    float sx1 = idx_x - (float)i0;
-    float sy1 = idx_y - (float)j0;
+    bilinear_stencil(x + 0.5f, y, (float)ctx->x - 0.5f, (float)ctx->y - 1.5f, &i0, &j0, &sx1, &sy1);
 
     return bilinear_interp(1.0f - sx1, sx1, 1.0f - sy1, sy1, u[IX_U(ctx, i0, j0)], u[IX_U(ctx, i0, j0 + 1)],
                            u[IX_U(ctx, i0 + 1, j0)], u[IX_U(ctx, i0 + 1, j0 + 1)]);
@@ -248,25 +264,95 @@ static inline float sample_u(const FluidContext* ctx, const float* u, float x, f
 
 // Vertical velocity at (x, y) in cell units, with the centre of cell (i, j) at (i, j).
 static inline float sample_v(const FluidContext* ctx, const float* v, float x, float y) {
+    int i0, j0;
+    float sx1, sy1;
     // v face (i, j) sits at (i, j - 0.5)
-    float idx_x = MIN(MAX(x, 0.5f), (float)ctx->x - 1.5f);
-    float idx_y = MIN(MAX(y + 0.5f, 0.5f), (float)ctx->y - 0.5f);
-
-    int i0 = (int)idx_x;
-    int j0 = (int)idx_y;
-    float sx1 = idx_x - (float)i0;
-    float sy1 = idx_y - (float)j0;
+    bilinear_stencil(x, y + 0.5f, (float)ctx->x - 1.5f, (float)ctx->y - 0.5f, &i0, &j0, &sx1, &sy1);
 
     return bilinear_interp(1.0f - sx1, sx1, 1.0f - sy1, sy1, v[IX_V(ctx, i0, j0)], v[IX_V(ctx, i0, j0 + 1)],
                            v[IX_V(ctx, i0 + 1, j0)], v[IX_V(ctx, i0 + 1, j0 + 1)]);
 }
 
-// Traces (x, y) back along the velocity field over dt with midpoint RK2, giving the departure point.
-static inline void backtrace(const FluidContext* ctx, const float* u, const float* v, float x, float y, float dt,
-                             float* x_dep, float* y_dep) {
+// Interpolates u at (x, y) like sample_u and gives the range of the four faces it reads; returns 0 when one of them is
+// a wall face or an outer face.
+static inline int sample_u_range(const FluidContext* ctx, const float* u, float x, float y, float* value, float* lo, float* hi) {
+    int i0, j0;
+    float sx1, sy1;
+    bilinear_stencil(x + 0.5f, y, (float)ctx->x - 0.5f, (float)ctx->y - 1.5f, &i0, &j0, &sx1, &sy1);
+
+    float f00 = u[IX_U(ctx, i0, j0)];
+    float f01 = u[IX_U(ctx, i0, j0 + 1)];
+    float f10 = u[IX_U(ctx, i0 + 1, j0)];
+    float f11 = u[IX_U(ctx, i0 + 1, j0 + 1)];
+    *value = bilinear_interp(1.0f - sx1, sx1, 1.0f - sy1, sy1, f00, f01, f10, f11);
+    *lo = MIN(MIN(f00, f01), MIN(f10, f11));
+    *hi = MAX(MAX(f00, f01), MAX(f10, f11));
+
+    return i0 >= 1 && i0 + 1 <= (int)ctx->x - 1 && j0 >= 1 && j0 + 1 <= (int)ctx->y - 2 &&
+           u_face_fluid(ctx, i0, j0) && u_face_fluid(ctx, i0, j0 + 1) &&
+           u_face_fluid(ctx, i0 + 1, j0) && u_face_fluid(ctx, i0 + 1, j0 + 1);
+}
+
+// Interpolates v at (x, y) like sample_v and gives the range of the four faces it reads; returns 0 when one of them is
+// a wall face or an outer face.
+static inline int sample_v_range(const FluidContext* ctx, const float* v, float x, float y, float* value, float* lo, float* hi) {
+    int i0, j0;
+    float sx1, sy1;
+    bilinear_stencil(x, y + 0.5f, (float)ctx->x - 1.5f, (float)ctx->y - 0.5f, &i0, &j0, &sx1, &sy1);
+
+    float f00 = v[IX_V(ctx, i0, j0)];
+    float f01 = v[IX_V(ctx, i0, j0 + 1)];
+    float f10 = v[IX_V(ctx, i0 + 1, j0)];
+    float f11 = v[IX_V(ctx, i0 + 1, j0 + 1)];
+    *value = bilinear_interp(1.0f - sx1, sx1, 1.0f - sy1, sy1, f00, f01, f10, f11);
+    *lo = MIN(MIN(f00, f01), MIN(f10, f11));
+    *hi = MAX(MAX(f00, f01), MAX(f10, f11));
+
+    return i0 >= 1 && i0 + 1 <= (int)ctx->x - 2 && j0 >= 1 && j0 + 1 <= (int)ctx->y - 1 &&
+           v_face_fluid(ctx, i0, j0) && v_face_fluid(ctx, i0, j0 + 1) &&
+           v_face_fluid(ctx, i0 + 1, j0) && v_face_fluid(ctx, i0 + 1, j0 + 1);
+}
+
+// Cell-centred scalar at (x, y) in cell units; solid cells read as own.
+static inline float sample_scalar(const FluidContext* ctx, const float* s, float x, float y, float own) {
+    int i0, j0;
+    float sx1, sy1;
+    bilinear_stencil(x, y, (float)ctx->x - 1.5f, (float)ctx->y - 1.5f, &i0, &j0, &sx1, &sy1);
+
+    float s00 = ctx->solid[IX(ctx, i0, j0)] ? own : s[IX(ctx, i0, j0)];
+    float s01 = ctx->solid[IX(ctx, i0, j0 + 1)] ? own : s[IX(ctx, i0, j0 + 1)];
+    float s10 = ctx->solid[IX(ctx, i0 + 1, j0)] ? own : s[IX(ctx, i0 + 1, j0)];
+    float s11 = ctx->solid[IX(ctx, i0 + 1, j0 + 1)] ? own : s[IX(ctx, i0 + 1, j0 + 1)];
+    return bilinear_interp(1.0f - sx1, sx1, 1.0f - sy1, sy1, s00, s01, s10, s11);
+}
+
+// Interpolates a scalar at (x, y) like sample_scalar and gives the range of the four cells it reads; returns 0 when one
+// of them is solid or an outer cell.
+static inline int sample_scalar_range(const FluidContext* ctx, const float* s, float x, float y, float own, float* value,
+                                      float* lo, float* hi) {
+    int i0, j0;
+    float sx1, sy1;
+    bilinear_stencil(x, y, (float)ctx->x - 1.5f, (float)ctx->y - 1.5f, &i0, &j0, &sx1, &sy1);
+
+    int fluid = !ctx->solid[IX(ctx, i0, j0)] && !ctx->solid[IX(ctx, i0, j0 + 1)] &&
+                !ctx->solid[IX(ctx, i0 + 1, j0)] && !ctx->solid[IX(ctx, i0 + 1, j0 + 1)];
+    float s00 = ctx->solid[IX(ctx, i0, j0)] ? own : s[IX(ctx, i0, j0)];
+    float s01 = ctx->solid[IX(ctx, i0, j0 + 1)] ? own : s[IX(ctx, i0, j0 + 1)];
+    float s10 = ctx->solid[IX(ctx, i0 + 1, j0)] ? own : s[IX(ctx, i0 + 1, j0)];
+    float s11 = ctx->solid[IX(ctx, i0 + 1, j0 + 1)] ? own : s[IX(ctx, i0 + 1, j0 + 1)];
+    *value = bilinear_interp(1.0f - sx1, sx1, 1.0f - sy1, sy1, s00, s01, s10, s11);
+    *lo = MIN(MIN(s00, s01), MIN(s10, s11));
+    *hi = MAX(MAX(s00, s01), MAX(s10, s11));
+
+    return fluid && i0 >= 1 && i0 + 1 <= (int)ctx->x - 2 && j0 >= 1 && j0 + 1 <= (int)ctx->y - 2;
+}
+
+// Traces (x, y) back over dt along the velocity field with midpoint RK2, from the velocity (u0, v0) at (x, y).
+static inline void backtrace(const FluidContext* ctx, const float* u, const float* v, float x, float y, float u0, float v0,
+                             float dt, float* x_dep, float* y_dep) {
     float scale = dt / ctx->dx;
-    float x_mid = x - 0.5f * scale * sample_u(ctx, u, x, y);
-    float y_mid = y - 0.5f * scale * sample_v(ctx, v, x, y);
+    float x_mid = x - 0.5f * scale * u0;
+    float y_mid = y - 0.5f * scale * v0;
 
     *x_dep = x - scale * sample_u(ctx, u, x_mid, y_mid);
     *y_dep = y - scale * sample_v(ctx, v, x_mid, y_mid);

@@ -56,6 +56,11 @@ struct PrecondOption {
     PrecondType type;
 };
 
+struct AdvectionOption {
+    const char* label;
+    AdvectionScheme scheme;
+};
+
 constexpr ScenarioOption scenario_options[] = {
     { "Lid-Driven",    LID_DRIVEN    },
     { "Karman Vortex", KARMAN_VORTEX },
@@ -72,6 +77,11 @@ constexpr SolverOption solver_options[] = {
     { "PCG",  solve_pressure_pcg,  false, true  },
     { "RBGS", solve_pressure_rbgs, true,  false },
     { "SOR",  solve_pressure_sor,  true,  false },
+};
+
+constexpr AdvectionOption advection_options[] = {
+    { "MacCormack",      ADVECT_MACCORMACK      },
+    { "Semi-Lagrangian", ADVECT_SEMI_LAGRANGIAN },
 };
 
 constexpr PrecondOption precond_options[] = {
@@ -197,6 +207,7 @@ void Viewer::restart(const bool load_defaults) {
     fluid_reset_context(ctx);
     fluid_setup_physics(ctx, solver_options[controls.solver_index].solve,
                         precond_options[controls.preconditioner_index].type);
+    ctx->advection = advection_options[controls.advection_index].scheme;
     scenario.init(ctx, params);
     renderer.update_solids(ctx->solid, (int)ctx->x, (int)ctx->y);
 }
@@ -256,6 +267,7 @@ void Viewer::draw_info_overlay() {
     ImGui::Text("%-10s %d", "Threads", omp_get_max_threads());
     ImGui::Separator();
 
+    ImGui::Text("%-10s %s", "Advection", advection_options[controls.advection_index].label);
     const SolverOption& solver = solver_options[controls.solver_index];
     if (solver.uses_preconditioner)
         ImGui::Text("%-10s %s (%s)", "p solve", solver.label, precond_options[controls.preconditioner_index].label);
@@ -364,6 +376,11 @@ void Viewer::draw_controls() {
     bool physics_edit = false;
 
     if (ImGui::CollapsingHeader("Solver", ImGuiTreeNodeFlags_DefaultOpen)) {
+        if (option_combo("Advection", controls.advection_index, advection_options)) {
+            ctx->advection = advection_options[controls.advection_index].scheme;
+            solver_edit = true;
+        }
+
         if (option_combo("Pressure Solver", controls.solver_index, solver_options)) {
             ctx->pressure_solver = solver_options[controls.solver_index].solve;
             solver_edit = true;

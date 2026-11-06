@@ -30,9 +30,10 @@ struct ViewerControls {
     bool physics_changed = false;   // A physics slider moved since Load Defaults
     bool changed_mid_run = false;   // A physics or solver setting changed since the last restart
 
-    // Indices into the run mode, solver and preconditioner option tables in viewer.cpp.
+    // Indices into the run mode, advection, solver and preconditioner option tables in viewer.cpp.
     // These stay menu selections; the tables translate them to the solver's types.
     int run_mode_index = 0;
+    int advection_index = 0;
     int solver_index = 1;
     int preconditioner_index = 0;
 };
