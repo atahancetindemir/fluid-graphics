@@ -47,6 +47,9 @@ find_package(OpenMP COMPONENTS C CXX)
 
 add_executable(fluid-graphics
     src/main.cpp
+    src/cli.cpp
+    src/headless.cpp
+    src/simulation.cpp
     src/viewer.cpp
     src/renderer.cpp
     external/glad/src/glad.c

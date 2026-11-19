@@ -4,13 +4,6 @@
 
 #include <algorithm>
 #include <cstdio>
-#include <omp.h>
-
-extern "C" {
-    #include "core.h"
-    #include "preconditioners.h"
-    #include "setup.h"
-}
 
 constexpr float info_overlay_alpha = 0.75f;
 constexpr ImU32 colorbar_text_color = IM_COL32(255, 255, 255, 255);
@@ -28,67 +21,6 @@ constexpr int colorbar_slices = 64;
 constexpr int colorbar_ticks = 5;
 constexpr int ui_column_width = 240;
 constexpr float ui_label_width = 110.0f;
-
-// Each menu below is driven by one table, so a label, the value it selects and the
-// properties that depend on it are declared together and cannot drift apart.
-
-struct ScenarioOption {
-    const char* label;
-    ScenarioType type;
-};
-
-struct SolverOption {
-    const char* label;
-    PressureSolver solve;
-    // Omega only enters the Gauss-Seidel style sweeps; PCG never reads it.
-    bool uses_omega;
-    // The preconditioner only enters PCG.
-    bool uses_preconditioner;
-};
-
-struct RunModeOption {
-    const char* label;
-    RunMode mode;
-};
-
-struct PrecondOption {
-    const char* label;
-    PrecondType type;
-};
-
-struct AdvectionOption {
-    const char* label;
-    AdvectionScheme scheme;
-};
-
-constexpr ScenarioOption scenario_options[] = {
-    { "Lid-Driven",    LID_DRIVEN    },
-    { "Karman Vortex", KARMAN_VORTEX },
-    { "Airfoil",       AIRFOIL       },
-    { "Urban City",    URBAN_CITY    },
-};
-
-constexpr RunModeOption run_mode_options[] = {
-    { "Interactive", RUN_INTERACTIVE },
-    { "Benchmark",   RUN_BENCHMARK   },
-};
-
-constexpr SolverOption solver_options[] = {
-    { "PCG",  solve_pressure_pcg,  false, true  },
-    { "RBGS", solve_pressure_rbgs, true,  false },
-    { "SOR",  solve_pressure_sor,  true,  false },
-};
-
-constexpr AdvectionOption advection_options[] = {
-    { "MacCormack",      ADVECT_MACCORMACK      },
-    { "Semi-Lagrangian", ADVECT_SEMI_LAGRANGIAN },
-};
-
-constexpr PrecondOption precond_options[] = {
-    { "Identity",  PRECOND_IDENTITY  },
-    { "Jacobi",    PRECOND_JACOBI    },
-    { "Multigrid", PRECOND_MULTIGRID },
-};
 
 // Renders a combo straight off an option table. Returns true when the selection changed.
 template <typename Option, size_t N>
@@ -168,75 +100,53 @@ static void draw_colorbar(const FieldRect& field, const float range_min, const f
     }
 }
 
-Viewer::Viewer(Renderer& renderer) : renderer(renderer) {
-    restart(true);
+Viewer::Viewer(Renderer& renderer, const RunConfig& config) : renderer(renderer), run_config(config) {
+    // The headless mode can run benchmark tolerances with other schemes
+    if (run_mode_options[run_config.run_mode_index].mode == RUN_BENCHMARK)
+        use_benchmark_schemes(run_config);
 }
 
-Viewer::~Viewer() {
-    fluid_destroy_context(ctx);
-}
-
-void Viewer::restart(const bool load_defaults) {
-    if (load_defaults) {
-        setup = scenario_setup(controls.scenario_type);
-        fluid_destroy_context(ctx);
-        const RunMode mode = run_mode_options[controls.run_mode_index].mode;
-        ctx = fluid_create_context(setup->nx, setup->ny, setup->dt, setup->dx,
-                                   setup->density, 0.0f, run_tolerance(mode));
-        if (mode == RUN_BENCHMARK)
-            controls.auto_omega = true;
-        controls.physics_changed = false;
-        params = setup->params;
-        scenario = load_scenario(controls.scenario_type);
-
+void Viewer::attach(const Simulation& sim) {
+    if (load_view_defaults) {
         // Visualization defaults, with the scenario's arrows
         const ViewerControls defaults{};
         controls.mode = defaults.mode;
         controls.substeps_per_frame = defaults.substeps_per_frame;
-        controls.arrow_spacing = setup->arrow_spacing;
-        controls.arrow_scale = setup->arrow_scale;
+        controls.arrow_spacing = sim.setup->arrow_spacing;
+        controls.arrow_scale = sim.setup->arrow_scale;
+        controls.physics_changed = false;
 
-        velocity_magnitudes.assign((size_t)ctx->num_cells, 0.0f);
-        u_centered.assign((size_t)ctx->num_cells, 0.0f);
-        v_centered.assign((size_t)ctx->num_cells, 0.0f);
+        velocity_magnitudes.assign((size_t)sim.ctx->num_cells, 0.0f);
+        u_centered.assign((size_t)sim.ctx->num_cells, 0.0f);
+        v_centered.assign((size_t)sim.ctx->num_cells, 0.0f);
+        load_view_defaults = false;
     }
-    scenario_update_derived(controls.scenario_type, ctx, &params);
-    fluid_set_reynolds(ctx, params);
     controls.changed_mid_run = false;
-
-    fluid_reset_context(ctx);
-    fluid_setup_physics(ctx, solver_options[controls.solver_index].solve,
-                        precond_options[controls.preconditioner_index].type);
-    ctx->advection = advection_options[controls.advection_index].scheme;
-    scenario.init(ctx, params);
-    renderer.update_solids(ctx->solid, (int)ctx->x, (int)ctx->y);
+    renderer.update_solids(sim.ctx->solid, (int)sim.ctx->x, (int)sim.ctx->y);
 }
 
-void Viewer::step_frame() {
-    advance_simulation();
-
+ViewerRequest Viewer::frame(Simulation& sim) {
     renderer.begin_ui();
     // Esc quits unless a widget is using the keyboard
     if (ImGui::IsKeyPressed(ImGuiKey_Escape, false) && !ImGui::GetIO().WantCaptureKeyboard)
         renderer.close();
 
-    // The overlay reports the solve advance_simulation just ran, so it goes before the panel
-    // gets a chance to restart the simulation.
-    draw_info_overlay();
-    draw_controls();
-    present();
+    draw_info_overlay(sim);
+    const ViewerRequest request = draw_controls(sim);
+    present(sim);
+    return request;
 }
 
-void Viewer::advance_simulation() {
-    fluid_set_reynolds(ctx, params);
-    if (controls.auto_omega)
-        ctx->omega = fluid_optimal_omega(ctx);
-
-    for (int s = 0; s < controls.substeps_per_frame; ++s)
-        fluid_step(ctx, params, scenario);
+const RunConfig& Viewer::config() const {
+    return run_config;
 }
 
-void Viewer::draw_info_overlay() {
+int Viewer::substeps_per_frame() const {
+    return controls.substeps_per_frame;
+}
+
+void Viewer::draw_info_overlay(const Simulation& sim) {
+    const FluidContext* ctx = sim.ctx;
     const ImGuiIO& io = ImGui::GetIO();
     // Pinned to the bottom-right corner at the column width; the height fits the contents.
     ImGui::SetNextWindowPos(ImVec2(io.DisplaySize.x - layout_margin, io.DisplaySize.y - layout_margin),
@@ -248,7 +158,7 @@ void Viewer::draw_info_overlay() {
                  ImGuiWindowFlags_NoNav | ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoFocusOnAppearing);
 
     // Monospaced font: padded labels line up the values
-    if (run_mode_options[controls.run_mode_index].mode == RUN_BENCHMARK)
+    if (run_mode_options[run_config.run_mode_index].mode == RUN_BENCHMARK)
         ImGui::Text("%-10s Benchmark", "Mode");
     else if (controls.changed_mid_run)
         ImGui::Text("%-10s Interactive, modified", "Mode");
@@ -257,20 +167,20 @@ void Viewer::draw_info_overlay() {
     else
         ImGui::Text("%-10s Interactive, preset", "Mode");
     ImGui::Text("%-10s %d x %d", "Grid", (int)ctx->x, (int)ctx->y);
-    ImGui::Text("%-10s %.2f", "Re", fluid_reynolds(ctx, params));
+    ImGui::Text("%-10s %.2f", "Re", fluid_reynolds(ctx, sim.params));
     ImGui::Text("%-10s %.2e", "Viscosity", ctx->visc);
     ImGui::Text("%-10s %.4f", "dt", ctx->dt);
     ImGui::Text("%-10s max %.2f  mean %.2f", "Courant", ctx->courant_max, ctx->courant_mean);
     ImGui::Text("%-10s %llu", "Step", (unsigned long long)ctx->step);
     ImGui::Text("%-10s %.3f s", "Time", ctx->time);
     ImGui::Text("%-10s %.1f (%.2f ms/frame)", "FPS", io.Framerate, 1000.0f / io.Framerate);
-    ImGui::Text("%-10s %d", "Threads", omp_get_max_threads());
+    ImGui::Text("%-10s %d", "Threads", thread_count());
     ImGui::Separator();
 
-    ImGui::Text("%-10s %s", "Advection", advection_options[controls.advection_index].label);
-    const SolverOption& solver = solver_options[controls.solver_index];
+    ImGui::Text("%-10s %s", "Advection", advection_options[run_config.advection_index].label);
+    const SolverOption& solver = solver_options[run_config.solver_index];
     if (solver.uses_preconditioner)
-        ImGui::Text("%-10s %s (%s)", "p solve", solver.label, precond_options[controls.preconditioner_index].label);
+        ImGui::Text("%-10s %s (%s)", "p solve", solver.label, precond_options[run_config.preconditioner_index].label);
     else
         ImGui::Text("%-10s %s", "p solve", solver.label);
 
@@ -327,7 +237,10 @@ void Viewer::draw_info_overlay() {
     ImGui::End();
 }
 
-void Viewer::draw_controls() {
+ViewerRequest Viewer::draw_controls(Simulation& sim) {
+    FluidContext* ctx = sim.ctx;
+    ViewerRequest request = ViewerRequest::NONE;
+
     // Pinned to the top-right corner at the column width; the height fits the contents.
     const ImGuiIO& io = ImGui::GetIO();
     ImGui::SetNextWindowPos(ImVec2(io.DisplaySize.x - layout_margin, (float)layout_margin), ImGuiCond_Always, ImVec2(1.0f, 0.0f));
@@ -360,43 +273,55 @@ void Viewer::draw_controls() {
         // setup table and the solver API read it.
         int scenario_index = 0;
         for (int i = 0; i < IM_ARRAYSIZE(scenario_options); ++i) {
-            if (scenario_options[i].type == controls.scenario_type)
+            if (scenario_options[i].type == run_config.scenario_type)
                 scenario_index = i;
         }
         if (option_combo("Scenario", scenario_index, scenario_options)) {
-            controls.scenario_type = scenario_options[scenario_index].type;
-            controls.request_reload = true;
+            run_config.scenario_type = scenario_options[scenario_index].type;
+            request = ViewerRequest::RELOAD;
         }
-        if (option_combo("Mode", controls.run_mode_index, run_mode_options))
-            controls.request_reload = true;
+        if (option_combo("Mode", run_config.run_mode_index, run_mode_options)) {
+            if (run_mode_options[run_config.run_mode_index].mode == RUN_BENCHMARK) {
+                use_benchmark_schemes(run_config);
+                controls.auto_omega = true;
+            }
+            request = ViewerRequest::RELOAD;
+        }
     }
 
-    const bool benchmark = run_mode_options[controls.run_mode_index].mode == RUN_BENCHMARK;
+    const bool benchmark = run_mode_options[run_config.run_mode_index].mode == RUN_BENCHMARK;
     bool solver_edit = false;
     bool physics_edit = false;
 
     if (ImGui::CollapsingHeader("Solver", ImGuiTreeNodeFlags_DefaultOpen)) {
-        if (option_combo("Advection", controls.advection_index, advection_options)) {
-            ctx->advection = advection_options[controls.advection_index].scheme;
+        // Benchmark runs keep the reference schemes
+        ImGui::BeginDisabled(benchmark);
+        if (option_combo("Advection", run_config.advection_index, advection_options)) {
+            ctx->advection = advection_options[run_config.advection_index].scheme;
             solver_edit = true;
         }
 
-        if (option_combo("Pressure Solver", controls.solver_index, solver_options)) {
-            ctx->pressure_solver = solver_options[controls.solver_index].solve;
+        if (option_combo("Pressure Solver", run_config.solver_index, solver_options)) {
+            ctx->pressure_solver = solver_options[run_config.solver_index].solve;
             solver_edit = true;
         }
+        ImGui::EndDisabled();
 
         // Read after the combo, so a solver picked this frame already sets what is enabled below.
-        const SolverOption& solver = solver_options[controls.solver_index];
-        ImGui::BeginDisabled(!solver.uses_preconditioner);
-        if (option_combo("Preconditioner", controls.preconditioner_index, precond_options)) {
-            fluid_set_preconditioner(ctx, precond_options[controls.preconditioner_index].type);
+        const SolverOption& solver = solver_options[run_config.solver_index];
+        ImGui::BeginDisabled(!solver.uses_preconditioner || benchmark);
+        if (option_combo("Preconditioner", run_config.preconditioner_index, precond_options)) {
+            fluid_set_preconditioner(ctx, precond_options[run_config.preconditioner_index].type);
             solver_edit = true;
         }
         ImGui::EndDisabled();
 
         ImGui::BeginDisabled(!solver.uses_omega || benchmark);
-        solver_edit |= ImGui::Checkbox("Auto Omega", &controls.auto_omega);
+        if (ImGui::Checkbox("Auto Omega", &controls.auto_omega)) {
+            if (controls.auto_omega)
+                ctx->omega = fluid_optimal_omega(ctx);
+            solver_edit = true;
+        }
         if (controls.auto_omega)
             ImGui::Text("Omega: %.4f (auto)", ctx->omega);
         else
@@ -408,40 +333,39 @@ void Viewer::draw_controls() {
 
     if (ImGui::CollapsingHeader("Parameters", ImGuiTreeNodeFlags_DefaultOpen)) {
         ImGui::BeginDisabled(benchmark);
-        physics_edit |= ImGui::SliderFloat("Inlet Velocity", &params.inlet_velocity, 0.0f, 5.0f, "%.3f", ImGuiSliderFlags_AlwaysClamp);
-        physics_edit |= ImGui::SliderFloat("Reynolds", &params.reynolds, setup->reynolds_min, setup->reynolds_max, "%.0f",
+        physics_edit |= ImGui::SliderFloat("Inlet Velocity", &sim.params.inlet_velocity, 0.0f, 5.0f, "%.3f", ImGuiSliderFlags_AlwaysClamp);
+        physics_edit |= ImGui::SliderFloat("Reynolds", &sim.params.reynolds, sim.setup->reynolds_min, sim.setup->reynolds_max, "%.0f",
                                            ImGuiSliderFlags_Logarithmic | ImGuiSliderFlags_AlwaysClamp);
         physics_edit |= ImGui::SliderFloat("dt", &ctx->dt, 0.001f, 0.05f, "%.4f", ImGuiSliderFlags_AlwaysClamp);
         ImGui::EndDisabled();
     }
 
-    if (solver_edit || physics_edit) {
+    // The viscosity follows the Reynolds number and the inlet velocity
+    if (physics_edit)
+        fluid_set_reynolds(ctx, sim.params);
+
+    if (solver_edit || physics_edit)
         controls.changed_mid_run = true;
-        // A benchmark run keeps one solver from t = 0
-        if (benchmark)
-            controls.request_restart = true;
-    }
     controls.physics_changed |= physics_edit;
 
     ImGui::Separator();
     // Restart keeps the edited parameters, Load Defaults takes them from the setup table
-    if (ImGui::Button("Restart"))
-        controls.request_restart = true;
+    if (ImGui::Button("Restart") && request == ViewerRequest::NONE)
+        request = ViewerRequest::RESTART;
     ImGui::SameLine();
     if (ImGui::Button("Load Defaults"))
-        controls.request_reload = true;
+        request = ViewerRequest::RELOAD;
 
     ImGui::PopItemWidth();
     ImGui::End();
 
-    if (controls.request_reload || controls.request_restart) {
-        restart(controls.request_reload);
-        controls.request_reload = false;
-        controls.request_restart = false;
-    }
+    if (request == ViewerRequest::RELOAD)
+        load_view_defaults = true;
+    return request;
 }
 
-void Viewer::present() {
+void Viewer::present(const Simulation& sim) {
+    const FluidContext* ctx = sim.ctx;
     const int width = (int)ctx->x;
     const int height = (int)ctx->y;
     const FieldRect field = layout_field(ImGui::GetIO().DisplaySize, width, height);
@@ -457,16 +381,16 @@ void Viewer::present() {
         case ViewMode::PRESSURE: {
             quantity = "p [Pa]";
             // The setup's range is in units of the dynamic pressure scale, density * U^2
-            const float pressure_scale = ctx->dens * params.inlet_velocity * params.inlet_velocity;
-            range_min = setup->pressure_min * pressure_scale;
-            range_max = setup->pressure_max * pressure_scale;
+            const float pressure_scale = ctx->dens * sim.params.inlet_velocity * sim.params.inlet_velocity;
+            range_min = sim.setup->pressure_min * pressure_scale;
+            range_max = sim.setup->pressure_max * pressure_scale;
             renderer.update_field(ctx->p, width, height, range_min, range_max);
             break;
         }
         case ViewMode::VELOCITY_MAGNITUDE:
         case ViewMode::FIELD_AND_VECTORS:
             quantity = "|u| [m/s]";
-            range_max = setup->velocity_max * params.inlet_velocity;
+            range_max = sim.setup->velocity_max * sim.params.inlet_velocity;
             fluid_velocity_magnitude(ctx, velocity_magnitudes.data());
             renderer.update_field(velocity_magnitudes.data(), width, height, range_min, range_max);
             break;
@@ -488,7 +412,7 @@ void Viewer::present() {
 
         const int cell_pixels = std::max(1, field.width / width);
         const int stride = std::max(1, (controls.arrow_spacing + cell_pixels / 2) / cell_pixels);
-        const float reference_speed = setup->velocity_max * params.inlet_velocity;
+        const float reference_speed = sim.setup->velocity_max * sim.params.inlet_velocity;
         renderer.update_arrows(u_centered.data(), v_centered.data(), width, height, stride,
                                reference_speed, controls.arrow_scale * (float)stride);
     }

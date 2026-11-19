@@ -88,7 +88,7 @@ void init_lid_driven(FluidContext* ctx, ScenarioParams p) {
 void apply_sources_lid_driven(FluidContext* ctx, ScenarioParams p) {
     UNUSED(p);
 
-    // Add smoke source at the bottom center
+    // Smoke line just below the lid
     for (size_t i = 3; i < ctx->x - 3; i++) {
         ctx->smoke[IX(ctx, i, ctx->y - 3)] = 1.0f;
     }
