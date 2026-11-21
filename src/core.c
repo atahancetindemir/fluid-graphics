@@ -420,6 +420,7 @@ void solve_pressure_rbgs(FluidContext* ctx, float* p, const float* div) {
     float residual = initial_residual;
     size_t iterations = 0;
     float max_error = 0.0f;
+    record_residual(ctx, 0, initial_residual, rhs);
 
     while (residual > target && iterations < ctx->tol.max_iter) {
         // Red pass - no error tracking needed here
@@ -452,8 +453,10 @@ void solve_pressure_rbgs(FluidContext* ctx, float* p, const float* div) {
         }
 
         iterations++;
-        if (iterations % RESIDUAL_CHECK_INTERVAL == 0 || iterations == ctx->tol.max_iter)
+        if (iterations % RESIDUAL_CHECK_INTERVAL == 0 || iterations == ctx->tol.max_iter) {
             residual = calculate_max_residual(ctx, p, div);
+            record_residual(ctx, iterations, residual, rhs);
+        }
     }
 
     record_solve_stats(ctx, "RBGS", (SolveStats){
@@ -476,6 +479,7 @@ void solve_pressure_sor(FluidContext* ctx, float* p, const float* div) {
     float residual = initial_residual;
     size_t iterations = 0;
     float max_error = 0.0f;
+    record_residual(ctx, 0, initial_residual, rhs);
 
     while (residual > target && iterations < ctx->tol.max_iter) {
         max_error = 0.0f;
@@ -493,8 +497,10 @@ void solve_pressure_sor(FluidContext* ctx, float* p, const float* div) {
         }
 
         iterations++;
-        if (iterations % RESIDUAL_CHECK_INTERVAL == 0 || iterations == ctx->tol.max_iter)
+        if (iterations % RESIDUAL_CHECK_INTERVAL == 0 || iterations == ctx->tol.max_iter) {
             residual = calculate_max_residual(ctx, p, div);
+            record_residual(ctx, iterations, residual, rhs);
+        }
     }
 
     record_solve_stats(ctx, "SOR", (SolveStats){
@@ -526,6 +532,7 @@ void solve_pressure_pcg(FluidContext* ctx, float* p, const float* div) {
     float initial_residual = pcg_reset(ctx, p, div, &delta_new);
     float recurrence_residual = initial_residual;
     float residual = initial_residual;
+    record_residual(ctx, 0, initial_residual, rhs);
 
     for (;;) {
         while (recurrence_residual > target && iterations < ctx->tol.max_iter) {
@@ -560,6 +567,7 @@ void solve_pressure_pcg(FluidContext* ctx, float* p, const float* div) {
             }
 
             iterations++;
+            record_residual(ctx, iterations, recurrence_residual, rhs);
             if (recurrence_residual <= target)
                 break;
 
@@ -650,6 +658,7 @@ FluidContext* fluid_create_context(size_t res_x, size_t res_y, float dt, float d
     ctx->tol = tol;
     ctx->diffusion_tol = (SolveTolerance){ DIFFUSE_RTOL, DIFFUSE_ATOL, DIFFUSE_MAX_ITER };
     ctx->advection = ADVECT_MACCORMACK;
+    memset(&ctx->history, 0, sizeof(ctx->history));
 
     ctx->u = (float*)malloc((res_x + 1) * res_y * sizeof(float));
     ctx->v = (float*)malloc(res_x * (res_y + 1) * sizeof(float));
@@ -716,6 +725,11 @@ void fluid_reset_context(FluidContext* ctx) {
     memset(&ctx->mass, 0, sizeof(ctx->mass));
     ctx->courant_max = 0.0f;
     ctx->courant_mean = 0.0f;
+    ctx->force_x = 0.0f;
+    ctx->force_y = 0.0f;
+    ctx->exact_error_rms = 0.0f;
+    ctx->exact_error_max = 0.0f;
+    memset(&ctx->timing, 0, sizeof(ctx->timing));
 }
 
 const char* fluid_solve_status_name(SolveStatus status) {
@@ -903,7 +917,58 @@ void measure_courant(FluidContext* ctx) {
     ctx->courant_max = max_courant;
 }
 
+void measure_forces(FluidContext* ctx) {
+    double fx = 0.0, fy = 0.0;
+
+    // Pressure on the faces of the inner solid cells
+    #pragma omp parallel for schedule(static) reduction(+:fx, fy)
+    for (size_t i = 1; i < ctx->x - 1; i++) {
+        for (size_t j = 1; j < ctx->y - 1; j++) {
+            if (!ctx->solid[IX(ctx, i, j)]) continue;
+
+            if (!ctx->solid[IX(ctx, i, j - 1)]) fy += ctx->p[IX(ctx, i, j - 1)];
+            if (!ctx->solid[IX(ctx, i, j + 1)]) fy -= ctx->p[IX(ctx, i, j + 1)];
+            if (!ctx->solid[IX(ctx, i - 1, j)]) fx += ctx->p[IX(ctx, i - 1, j)];
+            if (!ctx->solid[IX(ctx, i + 1, j)]) fx -= ctx->p[IX(ctx, i + 1, j)];
+        }
+    }
+
+    // Wall shear, mu * du / dx over a face, from the fluid faces next to the zero faces of inner solids
+    double shear_x = 0.0, shear_y = 0.0;
+    #pragma omp parallel for schedule(static) reduction(+:shear_x)
+    for (size_t i = 1; i < ctx->x; i++) {
+        for (size_t j = 2; j < ctx->y - 2; j++) {
+            if (!u_face_fluid(ctx, i, j)) continue;
+            float u = ctx->u[IX_U(ctx, i, j)];
+            if (!u_face_fluid(ctx, i, j - 1)) shear_x += u;
+            if (!u_face_fluid(ctx, i, j + 1)) shear_x += u;
+        }
+    }
+    #pragma omp parallel for schedule(static) reduction(+:shear_y)
+    for (size_t i = 2; i < ctx->x - 2; i++) {
+        for (size_t j = 1; j < ctx->y; j++) {
+            if (!v_face_fluid(ctx, i, j)) continue;
+            float v = ctx->v[IX_V(ctx, i, j)];
+            if (!v_face_fluid(ctx, i - 1, j)) shear_y += v;
+            if (!v_face_fluid(ctx, i + 1, j)) shear_y += v;
+        }
+    }
+
+    ctx->force_x = (float)(fx * ctx->dx + ctx->visc * shear_x);
+    ctx->force_y = (float)(fy * ctx->dx + ctx->visc * shear_y);
+}
+
+void record_residual(FluidContext* ctx, size_t iteration, float residual, float rhs) {
+    SolveHistory* history = &ctx->history;
+    if (history->count >= history->capacity) return;
+
+    history->iteration[history->count] = iteration;
+    history->residual[history->count] = rhs > 0.0f ? residual / rhs : residual;
+    history->count++;
+}
+
 void fluid_step(FluidContext* ctx, ScenarioParams p, Scenario s) {
+    double lap = GET_TIME_SEC();
 
     // Sources
     s.apply_sources(ctx, p);
@@ -920,6 +985,7 @@ void fluid_step(FluidContext* ctx, ScenarioParams p, Scenario s) {
     SWAP_PTR(ctx->v, ctx->v_prev);
     
     s.apply_boundaries(ctx, p);
+    ctx->timing.advect_ms = lap_ms(&lap);
 
     // Velocity Diffusion
     memcpy(ctx->u_prev, ctx->u, (ctx->x + 1) * ctx->y * sizeof(float));
@@ -928,6 +994,7 @@ void fluid_step(FluidContext* ctx, ScenarioParams p, Scenario s) {
     diffuse_velocity(ctx, ctx->u, ctx->v, ctx->u_prev, ctx->v_prev);
     
     s.apply_boundaries(ctx, p);
+    ctx->timing.diffuse_ms = lap_ms(&lap);
 
     // Projection
 
@@ -943,6 +1010,7 @@ void fluid_step(FluidContext* ctx, ScenarioParams p, Scenario s) {
     subtract_gradient(ctx, ctx->u, ctx->v, ctx->p);
     
     s.apply_boundaries(ctx, p);
+    ctx->timing.project_ms = lap_ms(&lap);
 
     // Scalar Advection
     memcpy(ctx->smoke_prev, ctx->smoke, ctx->num_cells * sizeof(float));
@@ -954,11 +1022,18 @@ void fluid_step(FluidContext* ctx, ScenarioParams p, Scenario s) {
     SWAP_PTR(ctx->smoke, ctx->smoke_prev);
 
     s.apply_boundaries(ctx, p);
+    ctx->timing.smoke_ms = lap_ms(&lap);
 
     measure_continuity(ctx, p);
     measure_mass_balance(ctx);
     measure_courant(ctx);
+    measure_forces(ctx);
 
     ctx->step++;
     ctx->time += ctx->dt;
+
+    // The exact solution is compared at the new time
+    if (s.measure_error)
+        s.measure_error(ctx, p);
+    ctx->timing.measure_ms = lap_ms(&lap);
 }

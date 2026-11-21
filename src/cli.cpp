@@ -23,13 +23,16 @@ static void print_usage(const char* program) {
     print_names(solver_options);
     fprintf(stderr, "\n  --preconditioner ");
     print_names(precond_options);
-    fprintf(stderr, "   PCG only\n\n"
+    fprintf(stderr, "   PCG only\n"
+                    "  --scale K          K times more cells per side for the same physics (default 1)\n\n"
                     "Without a window, one CSV row per step on stdout:\n"
                     "  --headless\n"
                     "  --steps N          steps to run (default 1000)\n"
                     "  --every N          write the first step and every N-th step (default 1)\n"
                     "  --re VALUE         Reynolds number, interactive mode only\n"
-                    "  --dump FILE        cell-centred u, v, p and smoke after the last step\n\n"
+                    "  --omega VALUE      fixed over-relaxation factor, 1 for plain Gauss-Seidel\n"
+                    "  --dump FILE        cell-centred u, v, p and smoke after the last step\n"
+                    "  --history FILE     residuals of the first pressure solve\n\n"
                     "OMP_NUM_THREADS sets the thread count.\n");
 }
 
@@ -43,6 +46,15 @@ static bool read_option(const Option (&options)[N], const char* flag, const char
     }
     index = found;
     return true;
+}
+
+// Reads a positive number; reports it and returns false otherwise
+static bool read_positive(const char* flag, const char* value, float& number) {
+    number = (float)atof(value);
+    if (number > 0.0f)
+        return true;
+    fprintf(stderr, "%s: expected a positive number, got '%s'\n", flag, value);
+    return false;
 }
 
 // Reads a positive whole number; reports it and returns false otherwise
@@ -92,14 +104,19 @@ bool parse_arguments(int argc, char** argv, RunConfig& config, HeadlessOptions& 
         } else if (strcmp(flag, "--every") == 0) {
             ok = read_count(flag, value, headless.every);
             headless_flag_used = true;
+        } else if (strcmp(flag, "--scale") == 0) {
+            ok = read_positive(flag, value, config.grid_scale);
         } else if (strcmp(flag, "--re") == 0) {
-            headless.reynolds = (float)atof(value);
-            ok = headless.reynolds > 0.0f;
-            if (!ok)
-                fprintf(stderr, "%s: expected a positive number, got '%s'\n", flag, value);
+            ok = read_positive(flag, value, headless.reynolds);
+            headless_flag_used = true;
+        } else if (strcmp(flag, "--omega") == 0) {
+            ok = read_positive(flag, value, headless.omega);
             headless_flag_used = true;
         } else if (strcmp(flag, "--dump") == 0) {
             headless.dump = value;
+            headless_flag_used = true;
+        } else if (strcmp(flag, "--history") == 0) {
+            headless.history = value;
             headless_flag_used = true;
         } else {
             fprintf(stderr, "%s: unknown option\n", flag);
@@ -113,7 +130,7 @@ bool parse_arguments(int argc, char** argv, RunConfig& config, HeadlessOptions& 
     }
 
     if (headless_flag_used && !headless.enabled) {
-        fprintf(stderr, "--steps, --every, --re and --dump need --headless\n");
+        fprintf(stderr, "--steps, --every, --re, --omega, --dump and --history need --headless\n");
         return false;
     }
     if (headless.reynolds > 0.0f && run_mode_options[config.run_mode_index].mode == RUN_BENCHMARK) {

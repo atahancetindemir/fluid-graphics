@@ -79,6 +79,23 @@ typedef struct {
     float top;                      // Net outflow through the top side
 } MassBalance;
 
+// Wall time of each stage of the last step, with the boundary conditions applied after it
+typedef struct {
+    double advect_ms;               // Sources and velocity advection
+    double diffuse_ms;              // Velocity diffusion
+    double project_ms;              // Divergence, pressure solve and gradient subtraction
+    double smoke_ms;                // Smoke advection
+    double measure_ms;              // Diagnostics of the step
+} StepTiming;
+
+// Residuals the pressure solver measures during a solve, kept while the caller provides room for them
+typedef struct {
+    size_t* iteration;              // Iteration count at each measurement
+    float* residual;                // max |r| relative to the largest right-hand side term
+    size_t count;                   // Measurements recorded
+    size_t capacity;                // Room in both arrays, 0 to record nothing
+} SolveHistory;
+
 // Fluid Simulation Context
 struct FluidContext {
 
@@ -126,6 +143,12 @@ struct FluidContext {
     MassBalance mass;               // Boundary flux after the last step
     float courant_max;              // Largest cell Courant number after the last step
     float courant_mean;             // Mean cell Courant number over fluid cells after the last step
+    float force_x;                  // Pressure and viscous force on the inner solids along x, per unit depth
+    float force_y;                  // Pressure and viscous force on the inner solids along y, per unit depth
+    float exact_error_rms;          // RMS velocity error against the scenario's exact solution, relative to its amplitude
+    float exact_error_max;          // Largest velocity error against the scenario's exact solution, relative to its amplitude
+    StepTiming timing;              // Stage times of the last step
+    SolveHistory history;           // Pressure residuals, recorded when the caller sets a capacity
 };
 
 // Scenario Parameters
@@ -160,6 +183,8 @@ typedef struct {
     float velocity_max;             // Top of the velocity colour range, in units of the inlet velocity
     float pressure_min;             // Bottom of the pressure colour range, in units of density * U^2
     float pressure_max;             // Top of the pressure colour range, in units of density * U^2
+
+    int reports_forces;             // The obstacle's drag and lift coefficients are shown
 } ScenarioSetup;
 
 #endif // TYPES_H

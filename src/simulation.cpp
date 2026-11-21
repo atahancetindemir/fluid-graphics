@@ -2,11 +2,11 @@
 
 Simulation start_simulation(const RunConfig& config) {
     Simulation sim;
-    sim.setup = scenario_setup(config.scenario_type);
+    sim.setup = scenario_setup_scaled(config.scenario_type, config.grid_scale);
     const RunMode mode = run_mode_options[config.run_mode_index].mode;
-    sim.ctx = fluid_create_context(sim.setup->nx, sim.setup->ny, sim.setup->dt, sim.setup->dx,
-                                   sim.setup->density, 0.0f, run_tolerance(mode));
-    sim.params = sim.setup->params;
+    sim.ctx = fluid_create_context(sim.setup.nx, sim.setup.ny, sim.setup.dt, sim.setup.dx,
+                                   sim.setup.density, 0.0f, run_tolerance(mode));
+    sim.params = sim.setup.params;
     sim.scenario = load_scenario(config.scenario_type);
     restart_simulation(sim, config);
     return sim;

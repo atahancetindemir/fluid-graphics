@@ -3,16 +3,16 @@
 
 #include "options.hpp"
 
-// A running simulation: the solver context, the scenario's default setup, and the parameters and
-// functions the scenario runs with.
+// A running simulation: the solver context, the scenario's setup at the run's grid scale, and the
+// parameters and functions the scenario runs with.
 struct Simulation {
     FluidContext* ctx = nullptr;
-    const ScenarioSetup* setup = nullptr;
+    ScenarioSetup setup{};
     ScenarioParams params{};
     Scenario scenario{};
 };
 
-// Builds the context for the scenario's default setup and the mode's tolerance, and starts it from t = 0.
+// Builds the context for the scenario's setup at the run's grid scale and the mode's tolerance, and starts it from t = 0.
 Simulation start_simulation(const RunConfig& config);
 
 // Clears the fields and starts the scenario over from t = 0 with the current parameters and the run's solver choices.

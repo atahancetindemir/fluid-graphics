@@ -112,8 +112,8 @@ void Viewer::attach(const Simulation& sim) {
         const ViewerControls defaults{};
         controls.mode = defaults.mode;
         controls.substeps_per_frame = defaults.substeps_per_frame;
-        controls.arrow_spacing = sim.setup->arrow_spacing;
-        controls.arrow_scale = sim.setup->arrow_scale;
+        controls.arrow_spacing = sim.setup.arrow_spacing;
+        controls.arrow_scale = sim.setup.arrow_scale;
         controls.physics_changed = false;
 
         velocity_magnitudes.assign((size_t)sim.ctx->num_cells, 0.0f);
@@ -221,6 +221,17 @@ void Viewer::draw_info_overlay(const Simulation& sim) {
 
     ImGui::Text("%-10s rms %.2e", "Continuity", ctx->continuity_rms);
     ImGui::Text("%-10s max %.2e", "", ctx->continuity_max);
+
+    if (sim.scenario.measure_error != nullptr) {
+        ImGui::Text("%-10s rms %.2e", "Exact err", ctx->exact_error_rms);
+        ImGui::Text("%-10s max %.2e", "", ctx->exact_error_max);
+    }
+
+    // Coefficients on the scenario's reference length and velocity
+    if (sim.setup.reports_forces) {
+        const float q = 0.5f * ctx->dens * sim.params.inlet_velocity * sim.params.inlet_velocity * sim.params.length_scale;
+        ImGui::Text("%-10s Cd %.3f  Cl %+.3f", "Forces", ctx->force_x / q, ctx->force_y / q);
+    }
 
     // Net outflow per side as % of total inflow
     const MassBalance& mass = ctx->mass;
@@ -334,7 +345,7 @@ ViewerRequest Viewer::draw_controls(Simulation& sim) {
     if (ImGui::CollapsingHeader("Parameters", ImGuiTreeNodeFlags_DefaultOpen)) {
         ImGui::BeginDisabled(benchmark);
         physics_edit |= ImGui::SliderFloat("Inlet Velocity", &sim.params.inlet_velocity, 0.0f, 5.0f, "%.3f", ImGuiSliderFlags_AlwaysClamp);
-        physics_edit |= ImGui::SliderFloat("Reynolds", &sim.params.reynolds, sim.setup->reynolds_min, sim.setup->reynolds_max, "%.0f",
+        physics_edit |= ImGui::SliderFloat("Reynolds", &sim.params.reynolds, sim.setup.reynolds_min, sim.setup.reynolds_max, "%.0f",
                                            ImGuiSliderFlags_Logarithmic | ImGuiSliderFlags_AlwaysClamp);
         physics_edit |= ImGui::SliderFloat("dt", &ctx->dt, 0.001f, 0.05f, "%.4f", ImGuiSliderFlags_AlwaysClamp);
         ImGui::EndDisabled();
@@ -382,15 +393,15 @@ void Viewer::present(const Simulation& sim) {
             quantity = "p [Pa]";
             // The setup's range is in units of the dynamic pressure scale, density * U^2
             const float pressure_scale = ctx->dens * sim.params.inlet_velocity * sim.params.inlet_velocity;
-            range_min = sim.setup->pressure_min * pressure_scale;
-            range_max = sim.setup->pressure_max * pressure_scale;
+            range_min = sim.setup.pressure_min * pressure_scale;
+            range_max = sim.setup.pressure_max * pressure_scale;
             renderer.update_field(ctx->p, width, height, range_min, range_max);
             break;
         }
         case ViewMode::VELOCITY_MAGNITUDE:
         case ViewMode::FIELD_AND_VECTORS:
             quantity = "|u| [m/s]";
-            range_max = sim.setup->velocity_max * sim.params.inlet_velocity;
+            range_max = sim.setup.velocity_max * sim.params.inlet_velocity;
             fluid_velocity_magnitude(ctx, velocity_magnitudes.data());
             renderer.update_field(velocity_magnitudes.data(), width, height, range_min, range_max);
             break;
@@ -412,7 +423,7 @@ void Viewer::present(const Simulation& sim) {
 
         const int cell_pixels = std::max(1, field.width / width);
         const int stride = std::max(1, (controls.arrow_spacing + cell_pixels / 2) / cell_pixels);
-        const float reference_speed = sim.setup->velocity_max * sim.params.inlet_velocity;
+        const float reference_speed = sim.setup.velocity_max * sim.params.inlet_velocity;
         renderer.update_arrows(u_centered.data(), v_centered.data(), width, height, stride,
                                reference_speed, controls.arrow_scale * (float)stride);
     }

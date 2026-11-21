@@ -57,6 +57,7 @@ constexpr ScenarioOption scenario_options[] = {
     { "karman",  "Karman Vortex", KARMAN_VORTEX },
     { "airfoil", "Airfoil",       AIRFOIL       },
     { "urban",   "Urban City",    URBAN_CITY    },
+    { "taylor-green", "Taylor-Green", TAYLOR_GREEN },
 };
 
 constexpr RunModeOption run_mode_options[] = {
@@ -108,6 +109,7 @@ struct RunConfig {
     int advection_index = find_option(advection_options, "maccormack");
     int solver_index = find_option(solver_options, "rbgs");
     int preconditioner_index = find_option(precond_options, "identity");
+    float grid_scale = 1.0f;        // Cells per side relative to the scenario's default setup
 };
 
 // Switches a run to the reference schemes of benchmark mode, MacCormack advection and RBGS.

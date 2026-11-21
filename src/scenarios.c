@@ -21,6 +21,11 @@ void scenario_update_derived(ScenarioType type, const FluidContext* ctx, Scenari
             p->length_scale = (float)ctx->x * 0.08f * ctx->dx;
             break;
 
+        case TAYLOR_GREEN:
+            // The box is one period, 2 pi, of the unit wavenumber
+            p->length_scale = (float)(ctx->x - 2) * ctx->dx / (2.0f * PI);
+            break;
+
         case LID_DRIVEN:
         default:
             // The cavity is the fluid cells between the wall columns
@@ -30,7 +35,7 @@ void scenario_update_derived(ScenarioType type, const FluidContext* ctx, Scenari
 }
 
 Scenario load_scenario(ScenarioType type) {
-    Scenario s;
+    Scenario s = { 0 };
 
     switch (type) {
         case LID_DRIVEN:
@@ -55,6 +60,13 @@ Scenario load_scenario(ScenarioType type) {
             s.init = init_urban_city;
             s.apply_sources = apply_sources_urban_city;
             s.apply_boundaries = apply_boundaries_urban_city;
+            break;
+
+        case TAYLOR_GREEN:
+            s.init = init_taylor_green;
+            s.apply_sources = apply_sources_taylor_green;
+            s.apply_boundaries = apply_boundaries_taylor_green;
+            s.measure_error = measure_error_taylor_green;
             break;
 
         default:
@@ -141,7 +153,7 @@ void apply_boundaries_karman_vortex(FluidContext* ctx, ScenarioParams p) {
     bound_apply_outlet_right(ctx);
 }
 
-// NACA 2412 Airfoil
+// NACA 0012 Airfoil
 
 void init_airfoil(FluidContext* ctx, ScenarioParams p) {
     // Clear domain and reset smoke
@@ -162,9 +174,9 @@ void init_airfoil(FluidContext* ctx, ScenarioParams p) {
     float cos_a = cosf(p.angle_of_attack * PI / 180.0f);
     float sin_a = sinf(p.angle_of_attack * PI / 180.0f);
 
-    // NACA 2412 Parameters
-    float m_camber = 0.02f; // Max camber (2%)
-    float p_camber = 0.40f; // Max camber position (40%)
+    // NACA 0012 Parameters, symmetric
+    float m_camber = 0.00f; // Max camber (0%)
+    float p_camber = 0.40f; // Max camber position, unused without camber
     float t_thick  = 0.12f; // Max thickness (12%)
 
     for (size_t i = 1; i < ctx->x - 1; i++) {
@@ -213,16 +225,19 @@ void init_airfoil(FluidContext* ctx, ScenarioParams p) {
 }
 
 void apply_sources_airfoil(FluidContext* ctx, ScenarioParams p) {
-    UNUSED(ctx);
-    UNUSED(p);
+    // Five smoke streaks behind the inlet around the leading edge height, like a smoke tunnel
+    size_t spacing = ctx->y / 32;
+    size_t half_width = ctx->y / 256;
+    for (int k = -2; k <= 2; k++) {
+        size_t center = (size_t)(p.obstacle_y + (float)k * (float)spacing);
+        for (size_t j = center - half_width; j <= center + half_width; j++)
+            ctx->smoke[IX(ctx, 2, j)] = 1.0f;
+    }
 }
 
 void apply_boundaries_airfoil(FluidContext* ctx, ScenarioParams p) {
-    size_t center_j = ctx->y / 2;
-    size_t smoke_band_radius = ctx->y / 64;
-
     bound_apply_no_slip(ctx);
-    bound_apply_inlet_left(ctx, p.inlet_velocity, 1.0f, center_j - smoke_band_radius, center_j + smoke_band_radius);
+    bound_apply_inlet_left(ctx, p.inlet_velocity, 0.0f, 0, 0); // Wind only, smoke is handled in apply_sources
     bound_apply_outlet_right(ctx);
     bound_apply_opening_horizontal(ctx);
 }
@@ -288,4 +303,89 @@ void apply_boundaries_urban_city(FluidContext* ctx, ScenarioParams p) {
     bound_apply_inlet_left(ctx, p.inlet_velocity, 0.0f, 0, 0); // Wind only, smoke is handled in apply_sources
     bound_apply_outlet_right(ctx);
     bound_apply_free_slip_horizontal(ctx);
+}
+
+// Taylor-Green Vortices
+
+void init_taylor_green(FluidContext* ctx, ScenarioParams p) {
+    // Free-slip walls on all four sides, at x and y = 0 and 2 pi
+    bound_build_outer_walls(ctx, 1, 1, 1, 1);
+
+    // Exact solution at t = 0
+    float dx = ctx->dx;
+    float speed = p.inlet_velocity;
+    for (size_t i = 1; i < ctx->x; i++) {
+        for (size_t j = 1; j < ctx->y - 1; j++) {
+            float x = (float)(i - 1) * dx;
+            float y = ((float)j - 0.5f) * dx;
+            ctx->u[IX_U(ctx, i, j)] = speed * sinf(x) * cosf(y);
+        }
+    }
+    for (size_t i = 1; i < ctx->x - 1; i++) {
+        for (size_t j = 1; j < ctx->y; j++) {
+            float x = ((float)i - 0.5f) * dx;
+            float y = (float)(j - 1) * dx;
+            ctx->v[IX_V(ctx, i, j)] = -speed * cosf(x) * sinf(y);
+        }
+    }
+    for (size_t i = 1; i < ctx->x - 1; i++) {
+        for (size_t j = 1; j < ctx->y - 1; j++) {
+            float x = ((float)i - 0.5f) * dx;
+            float y = ((float)j - 0.5f) * dx;
+            ctx->p[IX(ctx, i, j)] = 0.25f * ctx->dens * speed * speed * (cosf(2.0f * x) + cosf(2.0f * y));
+
+            // Smoke bands show the vortices turning
+            ctx->smoke[IX(ctx, i, j)] = ((j - 1) * 16 / (ctx->y - 2)) % 2 ? 1.0f : 0.0f;
+        }
+    }
+}
+
+void apply_sources_taylor_green(FluidContext* ctx, ScenarioParams p) {
+    UNUSED(ctx);
+    UNUSED(p);
+}
+
+void apply_boundaries_taylor_green(FluidContext* ctx, ScenarioParams p) {
+    UNUSED(p);
+
+    bound_apply_no_slip(ctx);
+    bound_apply_free_slip_horizontal(ctx);
+    bound_apply_free_slip_vertical(ctx);
+}
+
+void measure_error_taylor_green(FluidContext* ctx, ScenarioParams p) {
+    // Amplitude of the exact solution at the current time, unit wavenumber
+    float dx = ctx->dx;
+    float amplitude = p.inlet_velocity * expf(-2.0f * ctx->visc / ctx->dens * (float)ctx->time);
+    double sum_sq = 0.0;
+    size_t faces = 0;
+    float max_err = 0.0f;
+
+    // Wall faces are zero in both solutions and left out
+    #pragma omp parallel for schedule(static) reduction(+:sum_sq, faces) reduction(max:max_err)
+    for (size_t i = 2; i < ctx->x - 1; i++) {
+        for (size_t j = 1; j < ctx->y - 1; j++) {
+            float x = (float)(i - 1) * dx;
+            float y = ((float)j - 0.5f) * dx;
+            float err = fabsf(ctx->u[IX_U(ctx, i, j)] - amplitude * sinf(x) * cosf(y));
+            sum_sq += (double)err * err;
+            faces++;
+            max_err = MAX(max_err, err);
+        }
+    }
+
+    #pragma omp parallel for schedule(static) reduction(+:sum_sq, faces) reduction(max:max_err)
+    for (size_t i = 1; i < ctx->x - 1; i++) {
+        for (size_t j = 2; j < ctx->y - 1; j++) {
+            float x = ((float)i - 0.5f) * dx;
+            float y = (float)(j - 1) * dx;
+            float err = fabsf(ctx->v[IX_V(ctx, i, j)] + amplitude * cosf(x) * sinf(y));
+            sum_sq += (double)err * err;
+            faces++;
+            max_err = MAX(max_err, err);
+        }
+    }
+
+    ctx->exact_error_rms = amplitude > 0.0f ? (float)sqrt(sum_sq / (double)faces) / amplitude : 0.0f;
+    ctx->exact_error_max = amplitude > 0.0f ? max_err / amplitude : 0.0f;
 }

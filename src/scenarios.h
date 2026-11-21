@@ -6,8 +6,9 @@
 typedef enum {
     LID_DRIVEN,     // Classic lid-driven cavity flow
     KARMAN_VORTEX,  // Flow around a cylinder creating a von Karman vortex street
-    AIRFOIL,        // Flow around a NACA 2412 airfoil at an angle of attack
-    URBAN_CITY      // Flow in an urban city environment
+    AIRFOIL,        // Flow around a NACA 0012 airfoil at an angle of attack
+    URBAN_CITY,     // Flow in an urban city environment
+    TAYLOR_GREEN    // Decaying Taylor-Green vortices in a free-slip box, with an exact solution
 } ScenarioType;
 
 // Interface
@@ -15,6 +16,7 @@ typedef struct {
     void (*init)(FluidContext* ctx, ScenarioParams p);
     void (*apply_sources)(FluidContext* ctx, ScenarioParams p);
     void (*apply_boundaries)(FluidContext* ctx, ScenarioParams p);
+    void (*measure_error)(FluidContext* ctx, ScenarioParams p);    // Compares with the exact solution; NULL without one
 } Scenario;
 
 // Returns the init, source and boundary functions of a scenario; its default values live in setup.c.
@@ -40,11 +42,10 @@ void apply_sources_karman_vortex(FluidContext* ctx, ScenarioParams p);
 
 void apply_boundaries_karman_vortex(FluidContext* ctx, ScenarioParams p);
 
-// NACA 2412 Airfoil
+// NACA 0012 Airfoil
 
 void init_airfoil(FluidContext* ctx, ScenarioParams p);
 
-// Unused
 void apply_sources_airfoil(FluidContext* ctx, ScenarioParams p);
 
 void apply_boundaries_airfoil(FluidContext* ctx, ScenarioParams p);
@@ -56,5 +57,16 @@ void init_urban_city(FluidContext* ctx, ScenarioParams p);
 void apply_sources_urban_city(FluidContext* ctx, ScenarioParams p);
 
 void apply_boundaries_urban_city(FluidContext* ctx, ScenarioParams p);
+
+// Taylor-Green Vortices
+
+void init_taylor_green(FluidContext* ctx, ScenarioParams p);
+
+void apply_sources_taylor_green(FluidContext* ctx, ScenarioParams p);
+
+void apply_boundaries_taylor_green(FluidContext* ctx, ScenarioParams p);
+
+// Measures the velocity error against the exact solution into ctx->exact_error_rms and ctx->exact_error_max.
+void measure_error_taylor_green(FluidContext* ctx, ScenarioParams p);
 
 #endif // SCENARIOS_H

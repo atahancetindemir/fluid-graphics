@@ -65,6 +65,12 @@ void measure_mass_balance(FluidContext* ctx);
 // Measures the cell Courant number, 0.5 * dt / dx * sum of |face velocity|, into ctx->courant_max and ctx->courant_mean.
 void measure_courant(FluidContext* ctx);
 
+// Measures the pressure and viscous force of the fluid on the inner solids into ctx->force_x and ctx->force_y.
+void measure_forces(FluidContext* ctx);
+
+// Appends a residual of the running pressure solve to ctx->history while it has room.
+void record_residual(FluidContext* ctx, size_t iteration, float residual, float rhs);
+
 // Stores the outcome of the pressure solve that just finished in ctx->stats and prints it in debug builds.
 void record_solve_stats(FluidContext* ctx, const char* tag, SolveStats stats, double start_time);
 

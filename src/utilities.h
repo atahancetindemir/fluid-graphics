@@ -229,6 +229,14 @@ static inline float compute_cell_residual(const FluidContext* ctx, const float* 
     return (left + right + bottom + top - 4.0f * center) - div[IX(ctx, i, j)] * cp;
 }
 
+// Milliseconds since *start; moves *start to now.
+static inline double lap_ms(double* start) {
+    double now = GET_TIME_SEC();
+    double ms = (now - *start) * 1000.0;
+    *start = now;
+    return ms;
+}
+
 // Single diagnostics line for one pressure solve.
 static inline void solver_report(const char* tag, const char* status, size_t iters, float delta, float residual,
                                  float rel_residual, double ms) {

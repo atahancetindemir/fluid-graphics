@@ -41,6 +41,14 @@ void bound_apply_free_slip_horizontal(FluidContext* ctx) {
     }
 }
 
+void bound_apply_free_slip_vertical(FluidContext* ctx) {
+    // The wall-normal faces are already zero from the solid columns; mirror the tangential velocity.
+    for (size_t j = 0; j <= ctx->y; j++) {
+        ctx->v[IX_V(ctx, 0, j)] = ctx->v[IX_V(ctx, 1, j)];
+        ctx->v[IX_V(ctx, ctx->x - 1, j)] = ctx->v[IX_V(ctx, ctx->x - 2, j)];
+    }
+}
+
 void bound_apply_opening_horizontal(FluidContext* ctx) {
     // Tangential velocity in the boundary rows
     for (size_t i = 0; i <= ctx->x; i++) {

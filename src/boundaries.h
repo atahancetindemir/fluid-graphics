@@ -12,6 +12,10 @@ void bound_apply_no_slip(FluidContext* ctx);
 // Expects solid top and bottom rows, Call after bound_apply_no_slip
 void bound_apply_free_slip_horizontal(FluidContext* ctx);
 
+// Symmetry (free-slip) condition on the left and right boundaries
+// Expects solid left and right columns, Call after bound_apply_no_slip
+void bound_apply_free_slip_vertical(FluidContext* ctx);
+
 // Opening condition on the top and bottom boundaries: flow may cross them
 // Expects non-solid top and bottom rows, where the pressure stays at zero
 void bound_apply_opening_horizontal(FluidContext* ctx);
