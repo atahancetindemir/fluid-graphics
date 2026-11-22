@@ -741,13 +741,17 @@ const char* fluid_solve_status_name(SolveStatus status) {
     return "unknown";
 }
 
-real fluid_optimal_omega(const FluidContext* ctx) {
+real fluid_formula_omega(const FluidContext* ctx) {
     // Jacobi spectral radius of the 5-point Laplacian on an x by y grid
     real rho = 0.5f * (cos(PI / (real)ctx->x) + cos(PI / (real)ctx->y));
-    real omega = 2.0f / (1.0f + sqrt(1.0f - rho * rho));
+    return 2.0f / (1.0f + sqrt(1.0f - rho * rho));
+}
 
-    if (omega >= 1.99f) {
-        return 1.99f;   // Clamp for upperbound
+real fluid_optimal_omega(const FluidContext* ctx) {
+    real omega = fluid_formula_omega(ctx);
+
+    if (omega >= 1.95f) {
+        return 1.95f;   // Clamp for upperbound
     } else if (omega < 1.0f) {
         return 1.0f;    // Back to gauss-seidel
     }

@@ -99,7 +99,10 @@ FluidContext* fluid_create_context(size_t res_x, size_t res_y, real dt, real dx,
 // Zeroes every simulation field while keeping the allocation and the physics settings intact.
 void fluid_reset_context(FluidContext* ctx);
 
-// Returns the theoretically optimal over-relaxation factor for the grid, clamped to [1.0, 1.99].
+// Returns the over-relaxation factor with the fastest asymptotic convergence on the grid, unclamped.
+real fluid_formula_omega(const FluidContext* ctx);
+
+// Returns the theoretically optimal over-relaxation factor for the grid, clamped to [1.0, 1.95]: warm-started solves converge faster below the asymptotic optimum.
 real fluid_optimal_omega(const FluidContext* ctx);
 
 // Returns a lower-case name for a solve status, for display.

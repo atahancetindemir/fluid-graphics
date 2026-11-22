@@ -23,7 +23,7 @@ static const ScenarioSetup setups[] = {
         .density = 1.0f,
         .params = { .inlet_velocity = 1.0f, .reynolds = 100.0f,
                     .obstacle_x = 128.0f, .obstacle_y = 128.0f, .obstacle_radius = 10.0f },
-        .reynolds_min = 45.0f, .reynolds_max = 200.0f,
+        .reynolds_min = 20.0f, .reynolds_max = 200.0f,
         .arrow_spacing = 24, .arrow_scale = 1.0f,
         .velocity_max = 1.4f, .pressure_min = -0.3f, .pressure_max = 0.35f,
         .reports_forces = 1,
@@ -77,8 +77,8 @@ ScenarioSetup scenario_setup_scaled(ScenarioType type, real scale) {
 }
 
 static const SolveTolerance tolerances[] = {
-    [RUN_INTERACTIVE] = { 1e-4f, 1e-9f, 1000 },
-    [RUN_BENCHMARK] = { 1e-5f, 1e-9f, 10000 },
+    [RUN_INTERACTIVE] = { 1e-4f, 1e-9f, 20000 },
+    [RUN_BENCHMARK] = { 1e-5f, 1e-9f, 50000 },
 };
 
 SolveTolerance run_tolerance(RunMode mode) {

@@ -209,9 +209,10 @@ void Viewer::draw_info_overlay(const Simulation& sim) {
 
     const SolveStats& stats = ctx->stats;
     // Fixed width keeps the status in place
+    const int iter_width = 2 * snprintf(nullptr, 0, "%d", (int)ctx->tol.max_iter) + 1;
     char iter_text[32];
     snprintf(iter_text, sizeof(iter_text), "%d/%d", (int)stats.iterations, (int)ctx->tol.max_iter);
-    ImGui::Text("%-10s %-9s", "Iter", iter_text);
+    ImGui::Text("%-10s %-*s", "Iter", iter_width, iter_text);
     ImGui::SameLine();
     ImGui::TextColored(status_color(stats.status), "%-9s", fluid_solve_status_name(stats.status));
     if (solver.uses_preconditioner)
@@ -232,7 +233,7 @@ void Viewer::draw_info_overlay(const Simulation& sim) {
 
     const DiffusionStats& diffusion = ctx->diffusion_stats;
     snprintf(iter_text, sizeof(iter_text), "%d/%d", (int)diffusion.iterations, (int)ctx->diffusion_tol.max_iter);
-    ImGui::Text("%-10s %-9s", "Diffusion", iter_text);
+    ImGui::Text("%-10s %-*s", "Diffusion", iter_width, iter_text);
     ImGui::SameLine();
     ImGui::TextColored(status_color(diffusion.status), "%-9s", fluid_solve_status_name(diffusion.status));
 
@@ -350,9 +351,13 @@ ViewerRequest Viewer::draw_controls(Simulation& sim) {
                 ctx->omega = fluid_optimal_omega(ctx);
             solver_edit = true;
         }
-        if (controls.auto_omega)
-            ImGui::Text("Omega: %.4f (auto)", ctx->omega);
-        else
+        if (controls.auto_omega) {
+            const real formula = fluid_formula_omega(ctx);
+            const bool capped = formula > ctx->omega;
+            ImGui::Text("Omega: %.4f (auto%s)", ctx->omega, capped ? ", capped" : "");
+            if (capped && ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
+                ImGui::SetTooltip("Formula %.4f", formula);
+        } else
             solver_edit |= slider_real("Omega", &ctx->omega, 1.0f, 1.99f, "%.3f", ImGuiSliderFlags_AlwaysClamp);
         ImGui::EndDisabled();
         if (!solver.uses_omega)
