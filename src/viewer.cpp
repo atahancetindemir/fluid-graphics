@@ -67,6 +67,32 @@ static bool slider_real(const char* label, real* value, real min, real max, cons
     return buffer.data();
 }
 
+// Float copy of a field for the renderer with each solid cell set to the mean of its fluid neighbours.
+// Texture filtering blends neighbouring cells, and the values inside solids are not part of the flow.
+static const float* with_solids_filled(const FluidContext* ctx, const real* data, std::vector<float>& buffer) {
+    buffer.assign(data, data + ctx->num_cells);
+    for (size_t i = 0; i < ctx->x; i++) {
+        for (size_t j = 0; j < ctx->y; j++) {
+            if (!ctx->solid[i * ctx->y + j])
+                continue;
+
+            double sum = 0.0;
+            int count = 0;
+            for (size_t ni = (i > 0 ? i - 1 : i); ni <= i + 1 && ni < ctx->x; ni++) {
+                for (size_t nj = (j > 0 ? j - 1 : j); nj <= j + 1 && nj < ctx->y; nj++) {
+                    if (ctx->solid[ni * ctx->y + nj])
+                        continue;
+                    sum += data[ni * ctx->y + nj];
+                    count++;
+                }
+            }
+            if (count > 0)
+                buffer[i * ctx->y + j] = (float)(sum / count);
+        }
+    }
+    return buffer.data();
+}
+
 // Colour of a solve status in the info overlay
 static ImVec4 status_color(const SolveStatus status) {
     return status == SOLVE_CONVERGED ? converged_color
@@ -409,7 +435,7 @@ void Viewer::present(const Simulation& sim) {
     switch (controls.mode) {
         case ViewMode::SMOKE:
             quantity = "Smoke";
-            renderer.update_field(as_floats(ctx->smoke, ctx->num_cells, upload_field), width, height, range_min, range_max);
+            renderer.update_field(with_solids_filled(ctx, ctx->smoke, upload_field), width, height, range_min, range_max);
             break;
         case ViewMode::PRESSURE: {
             quantity = "p [Pa]";
@@ -417,7 +443,7 @@ void Viewer::present(const Simulation& sim) {
             const float pressure_scale = ctx->dens * sim.params.inlet_velocity * sim.params.inlet_velocity;
             range_min = sim.setup.pressure_min * pressure_scale;
             range_max = sim.setup.pressure_max * pressure_scale;
-            renderer.update_field(as_floats(ctx->p, ctx->num_cells, upload_field), width, height, range_min, range_max);
+            renderer.update_field(with_solids_filled(ctx, ctx->p, upload_field), width, height, range_min, range_max);
             break;
         }
         case ViewMode::VELOCITY_MAGNITUDE:
@@ -425,7 +451,7 @@ void Viewer::present(const Simulation& sim) {
             quantity = "|u| [m/s]";
             range_max = sim.setup.velocity_max * sim.params.inlet_velocity;
             fluid_velocity_magnitude(ctx, velocity_magnitudes.data());
-            renderer.update_field(as_floats(velocity_magnitudes.data(), ctx->num_cells, upload_field), width, height, range_min, range_max);
+            renderer.update_field(with_solids_filled(ctx, velocity_magnitudes.data(), upload_field), width, height, range_min, range_max);
             break;
         case ViewMode::VECTORS:
             break;

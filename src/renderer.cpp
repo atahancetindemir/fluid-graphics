@@ -338,7 +338,7 @@ void Renderer::draw(const ViewMode mode, const FieldRect& field) const {
     const bool draw_arrows = (mode == ViewMode::VECTORS ||
                               mode == ViewMode::FIELD_AND_VECTORS);
 
-    // Vectors Only draws black fluid with the solid outlines
+    // Vectors Only draws black fluid with grey solids
     if ((draw_field && field_texture != 0) || (draw_arrows && solid_texture != 0)) {
         glUseProgram(field_shader);
         glActiveTexture(GL_TEXTURE0);

@@ -120,7 +120,7 @@ void apply_boundaries_lid_driven(FluidContext* ctx, ScenarioParams p) {
 // Von Karman-Vortex Street
 
 void init_karman_vortex(FluidContext* ctx, ScenarioParams p) {
-    // Top and bottom walls, and the inlet column
+    // Inlet column and the top and bottom symmetry rows
     bound_build_outer_walls(ctx, 1, 1, 1, 0);
 
     // Build the cylinder obstacle
@@ -151,6 +151,7 @@ void apply_boundaries_karman_vortex(FluidContext* ctx, ScenarioParams p) {
     bound_apply_no_slip(ctx);
     bound_apply_inlet_left(ctx, p.inlet_velocity, 0.0f, 0, 0); // Wind only, smoke is handled in apply_sources
     bound_apply_outlet_right(ctx);
+    bound_apply_free_slip_horizontal(ctx);
 }
 
 // NACA 0012 Airfoil

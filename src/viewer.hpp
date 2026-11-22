@@ -78,7 +78,7 @@ private:
     std::vector<real> u_centered;
     std::vector<real> v_centered;
 
-    // Float copies for the renderer when the solver runs in double precision
+    // Float copies for the renderer: every drawn field, and the arrows in double precision
     std::vector<float> upload_field;
     std::vector<float> upload_u;
     std::vector<float> upload_v;

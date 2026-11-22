@@ -10,7 +10,7 @@ uniform float u_range_min;
 uniform float u_range_max;
 
 const vec3 solid_color = vec3(0.0);
-const vec3 outline_color = vec3(0.6);
+const vec3 vectors_solid_color = vec3(0.3);     // Solids in Vectors Only, where the fluid is black
 
 // Turbo colormap polynomial approximation (Google, 2019).
 // turbo_color() in src/viewer.cpp draws the colour bar with a copy of this polynomial.
@@ -43,10 +43,6 @@ void main()
 
     // The mask is 0 or 1/255 per cell
     float solid = texture(u_solid, v_tex_coord.yx).r * 255.0;
-    color = mix(color, solid_color, smoothstep(0.45, 0.55, solid));
-
-    // Outline about 1.5 pixels wide at any zoom
-    float per_pixel = max(fwidth(solid), 1e-4);
-    float outline = 1.0 - smoothstep(0.5 * per_pixel, 1.0 * per_pixel, abs(solid - 0.5));
-    frag_color = vec4(mix(color, outline_color, outline), 1.0);
+    color = mix(color, u_show_field ? solid_color : vectors_solid_color, smoothstep(0.45, 0.55, solid));
+    frag_color = vec4(color, 1.0);
 }

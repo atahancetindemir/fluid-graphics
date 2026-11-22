@@ -17,26 +17,26 @@ static const ScenarioSetup setups[] = {
         .arrow_spacing = 32, .arrow_scale = 1.2f,
         .velocity_max = 1.0f, .pressure_min = -0.1f, .pressure_max = 0.2f,
     },
-    // Cylinder D = 1 on 20 cells
+    // Cylinder D = 1 on 20 cells, 10D from the inlet; a cell-corner centre leaves no one-cell spikes on its edge
     [KARMAN_VORTEX] = {
         .nx = 512, .ny = 256, .dx = 0.05f, .dt = 0.025f,
         .density = 1.0f,
         .params = { .inlet_velocity = 1.0f, .reynolds = 100.0f,
-                    .obstacle_x = 128.0f, .obstacle_y = 128.0f, .obstacle_radius = 10.0f },
+                    .obstacle_x = 200.5f, .obstacle_y = 128.5f, .obstacle_radius = 10.0f },
         .reynolds_min = 20.0f, .reynolds_max = 200.0f,
         .arrow_spacing = 24, .arrow_scale = 1.0f,
         .velocity_max = 1.4f, .pressure_min = -0.3f, .pressure_max = 0.35f,
         .reports_forces = 1,
     },
-    // NACA 0012, chord c = 1 on 64 cells, leading edge 2c from the inlet
+    // NACA 0012 at 6 degrees, chord c = 1 on 160 cells, leading edge 0.8c from the inlet
     [AIRFOIL] = {
-        .nx = 512, .ny = 256, .dx = 1.0f / 64.0f, .dt = 0.0078f,
+        .nx = 512, .ny = 512, .dx = 1.0f / 160.0f, .dt = 0.00312f,
         .density = 1.0f,
-        .params = { .inlet_velocity = 1.0f, .reynolds = 1000.0f, .obstacle_x = 128.0f, .obstacle_y = 128.0f,
-                    .chord_length = 64.0f, .angle_of_attack = 6.0f },
+        .params = { .inlet_velocity = 1.0f, .reynolds = 1000.0f, .obstacle_x = 128.0f, .obstacle_y = 256.0f,
+                    .chord_length = 160.0f, .angle_of_attack = 6.0f },
         .reynolds_min = 100.0f, .reynolds_max = 2000.0f,
         .arrow_spacing = 24, .arrow_scale = 1.0f,
-        .velocity_max = 1.2f, .pressure_min = -0.11f, .pressure_max = 0.07f,
+        .velocity_max = 1.2f, .pressure_min = -0.17f, .pressure_max = 0.13f,
         .reports_forces = 1,
     },
     // Block width b ~ 1 on ~20 cells
