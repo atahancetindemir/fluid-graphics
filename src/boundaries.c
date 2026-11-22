@@ -63,7 +63,7 @@ void bound_apply_opening_horizontal(FluidContext* ctx) {
     }
 }
 
-void bound_apply_inlet_left(FluidContext* ctx, float velocity, float smoke_density, size_t smoke_start_j, size_t smoke_end_j) {
+void bound_apply_inlet_left(FluidContext* ctx, real velocity, real smoke_density, size_t smoke_start_j, size_t smoke_end_j) {
     for (size_t j = 1; j < ctx->y - 1; j++) {
         // Apply wind velocity; the tangential ghost is mirrored by bound_apply_no_slip
         ctx->u[IX_U(ctx, 1, j)] = velocity;

@@ -45,6 +45,8 @@ set(IMGUI_EXECUTABLES
 
 find_package(OpenMP COMPONENTS C CXX)
 
+option(FLUID_DOUBLE "Run the solver in double precision" ON)
+
 add_executable(fluid-graphics
     src/main.cpp
     src/cli.cpp
@@ -70,6 +72,9 @@ target_include_directories(fluid-graphics PRIVATE
 
 target_link_libraries(fluid-graphics PRIVATE glfw)
 target_compile_definitions(fluid-graphics PRIVATE GLFW_INCLUDE_NONE)
+if(FLUID_DOUBLE)
+    target_compile_definitions(fluid-graphics PRIVATE FLUID_DOUBLE)
+endif()
 
 if(OpenMP_C_FOUND)
     target_link_libraries(fluid-graphics PRIVATE OpenMP::OpenMP_C)

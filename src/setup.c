@@ -1,6 +1,6 @@
 #include "setup.h"
 
-#include <math.h>
+#include <tgmath.h>
 
 #include "utilities.h"
 
@@ -63,10 +63,10 @@ const ScenarioSetup* scenario_setup(ScenarioType type) {
     return &setups[type];
 }
 
-ScenarioSetup scenario_setup_scaled(ScenarioType type, float scale) {
+ScenarioSetup scenario_setup_scaled(ScenarioType type, real scale) {
     ScenarioSetup setup = setups[type];
-    setup.nx = (size_t)lroundf((float)(setup.nx - 2) * scale) + 2;
-    setup.ny = (size_t)lroundf((float)(setup.ny - 2) * scale) + 2;
+    setup.nx = (size_t)lround((real)(setup.nx - 2) * scale) + 2;
+    setup.ny = (size_t)lround((real)(setup.ny - 2) * scale) + 2;
     setup.dx /= scale;
     setup.dt /= scale;
     setup.params.obstacle_x *= scale;

@@ -128,4 +128,9 @@ inline int thread_count() {
 #endif
 }
 
+// Floating-point type the solver was built with.
+inline const char* precision_name() {
+    return sizeof(real) == sizeof(double) ? "double" : "float";
+}
+
 #endif // OPTIONS_HPP

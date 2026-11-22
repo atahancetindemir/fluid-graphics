@@ -51,6 +51,22 @@ static FieldRect layout_field(const ImVec2& display, const int width, const int 
              scale * width, scale * height };
 }
 
+// SliderFloat for a value of the solver's floating-point type
+static bool slider_real(const char* label, real* value, real min, real max, const char* format, ImGuiSliderFlags flags) {
+    constexpr ImGuiDataType type = sizeof(real) == sizeof(double) ? ImGuiDataType_Double : ImGuiDataType_Float;
+    return ImGui::SliderScalar(label, type, value, &min, &max, format, flags);
+}
+
+// The renderer takes floats: a float field passes through, a double field is copied into buffer
+[[maybe_unused]] static const float* as_floats(const float* data, size_t, std::vector<float>&) {
+    return data;
+}
+
+[[maybe_unused]] static const float* as_floats(const double* data, size_t count, std::vector<float>& buffer) {
+    buffer.assign(data, data + count);
+    return buffer.data();
+}
+
 // Colour of a solve status in the info overlay
 static ImVec4 status_color(const SolveStatus status) {
     return status == SOLVE_CONVERGED ? converged_color
@@ -175,6 +191,7 @@ void Viewer::draw_info_overlay(const Simulation& sim) {
     ImGui::Text("%-10s %.3f s", "Time", ctx->time);
     ImGui::Text("%-10s %.1f (%.2f ms/frame)", "FPS", io.Framerate, 1000.0f / io.Framerate);
     ImGui::Text("%-10s %d", "Threads", thread_count());
+    ImGui::Text("%-10s %s", "Precision", precision_name());
     ImGui::Separator();
 
     ImGui::Text("%-10s %s", "Advection", advection_options[run_config.advection_index].label);
@@ -229,7 +246,7 @@ void Viewer::draw_info_overlay(const Simulation& sim) {
 
     // Coefficients on the scenario's reference length and velocity
     if (sim.setup.reports_forces) {
-        const float q = 0.5f * ctx->dens * sim.params.inlet_velocity * sim.params.inlet_velocity * sim.params.length_scale;
+        const real q = 0.5f * ctx->dens * sim.params.inlet_velocity * sim.params.inlet_velocity * sim.params.length_scale;
         ImGui::Text("%-10s Cd %.3f  Cl %+.3f", "Forces", ctx->force_x / q, ctx->force_y / q);
     }
 
@@ -336,7 +353,7 @@ ViewerRequest Viewer::draw_controls(Simulation& sim) {
         if (controls.auto_omega)
             ImGui::Text("Omega: %.4f (auto)", ctx->omega);
         else
-            solver_edit |= ImGui::SliderFloat("Omega", &ctx->omega, 1.0f, 1.99f, "%.3f", ImGuiSliderFlags_AlwaysClamp);
+            solver_edit |= slider_real("Omega", &ctx->omega, 1.0f, 1.99f, "%.3f", ImGuiSliderFlags_AlwaysClamp);
         ImGui::EndDisabled();
         if (!solver.uses_omega)
             ImGui::TextDisabled("%s does not use omega.", solver.label);
@@ -344,10 +361,10 @@ ViewerRequest Viewer::draw_controls(Simulation& sim) {
 
     if (ImGui::CollapsingHeader("Parameters", ImGuiTreeNodeFlags_DefaultOpen)) {
         ImGui::BeginDisabled(benchmark);
-        physics_edit |= ImGui::SliderFloat("Inlet Velocity", &sim.params.inlet_velocity, 0.0f, 5.0f, "%.3f", ImGuiSliderFlags_AlwaysClamp);
-        physics_edit |= ImGui::SliderFloat("Reynolds", &sim.params.reynolds, sim.setup.reynolds_min, sim.setup.reynolds_max, "%.0f",
+        physics_edit |= slider_real("Inlet Velocity", &sim.params.inlet_velocity, 0.0f, 5.0f, "%.3f", ImGuiSliderFlags_AlwaysClamp);
+        physics_edit |= slider_real("Reynolds", &sim.params.reynolds, sim.setup.reynolds_min, sim.setup.reynolds_max, "%.0f",
                                            ImGuiSliderFlags_Logarithmic | ImGuiSliderFlags_AlwaysClamp);
-        physics_edit |= ImGui::SliderFloat("dt", &ctx->dt, 0.001f, 0.05f, "%.4f", ImGuiSliderFlags_AlwaysClamp);
+        physics_edit |= slider_real("dt", &ctx->dt, 0.001f, 0.05f, "%.4f", ImGuiSliderFlags_AlwaysClamp);
         ImGui::EndDisabled();
     }
 
@@ -387,7 +404,7 @@ void Viewer::present(const Simulation& sim) {
     switch (controls.mode) {
         case ViewMode::SMOKE:
             quantity = "Smoke";
-            renderer.update_field(ctx->smoke, width, height, range_min, range_max);
+            renderer.update_field(as_floats(ctx->smoke, ctx->num_cells, upload_field), width, height, range_min, range_max);
             break;
         case ViewMode::PRESSURE: {
             quantity = "p [Pa]";
@@ -395,7 +412,7 @@ void Viewer::present(const Simulation& sim) {
             const float pressure_scale = ctx->dens * sim.params.inlet_velocity * sim.params.inlet_velocity;
             range_min = sim.setup.pressure_min * pressure_scale;
             range_max = sim.setup.pressure_max * pressure_scale;
-            renderer.update_field(ctx->p, width, height, range_min, range_max);
+            renderer.update_field(as_floats(ctx->p, ctx->num_cells, upload_field), width, height, range_min, range_max);
             break;
         }
         case ViewMode::VELOCITY_MAGNITUDE:
@@ -403,7 +420,7 @@ void Viewer::present(const Simulation& sim) {
             quantity = "|u| [m/s]";
             range_max = sim.setup.velocity_max * sim.params.inlet_velocity;
             fluid_velocity_magnitude(ctx, velocity_magnitudes.data());
-            renderer.update_field(velocity_magnitudes.data(), width, height, range_min, range_max);
+            renderer.update_field(as_floats(velocity_magnitudes.data(), ctx->num_cells, upload_field), width, height, range_min, range_max);
             break;
         case ViewMode::VECTORS:
             break;
@@ -424,7 +441,8 @@ void Viewer::present(const Simulation& sim) {
         const int cell_pixels = std::max(1, field.width / width);
         const int stride = std::max(1, (controls.arrow_spacing + cell_pixels / 2) / cell_pixels);
         const float reference_speed = sim.setup.velocity_max * sim.params.inlet_velocity;
-        renderer.update_arrows(u_centered.data(), v_centered.data(), width, height, stride,
+        renderer.update_arrows(as_floats(u_centered.data(), ctx->num_cells, upload_u),
+                               as_floats(v_centered.data(), ctx->num_cells, upload_v), width, height, stride,
                                reference_speed, controls.arrow_scale * (float)stride);
     }
 

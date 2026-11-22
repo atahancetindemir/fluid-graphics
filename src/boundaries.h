@@ -22,7 +22,7 @@ void bound_apply_opening_horizontal(FluidContext* ctx);
 
 // Applies continuous wind and optional smoke band from the left boundary
 // Expects a solid left column, Call after bound_apply_no_slip
-void bound_apply_inlet_left(FluidContext* ctx, float velocity, float smoke_density, size_t smoke_start_j, size_t smoke_end_j);
+void bound_apply_inlet_left(FluidContext* ctx, real velocity, real smoke_density, size_t smoke_start_j, size_t smoke_end_j);
 
 // Applies zero-gradient condition on the right boundary for free flow
 // The pressure stays at zero in the non-solid right column

@@ -8,8 +8,8 @@
 
 // Run choices and grid, as comment lines ahead of the CSV header
 static void print_header(const RunConfig& config, const Simulation& sim, const HeadlessOptions& options) {
-    printf("# scenario=%s mode=%s advection=%s solver=%s preconditioner=%s\n",
-           scenario_name(config.scenario_type), run_mode_options[config.run_mode_index].name,
+    printf("# scenario=%s mode=%s precision=%s advection=%s solver=%s preconditioner=%s\n",
+           scenario_name(config.scenario_type), run_mode_options[config.run_mode_index].name, precision_name(),
            advection_options[config.advection_index].name, solver_options[config.solver_index].name,
            precond_options[config.preconditioner_index].name);
     printf("# grid=%zux%zu scale=%g dx=%g dt=%g re=%g omega=%g threads=%d steps=%d every=%d\n",
@@ -28,7 +28,7 @@ static void print_step(const Simulation& sim, double step_ms) {
     const MassBalance& mass = ctx->mass;
     const StepTiming& timing = ctx->timing;
     // Force coefficients on the scenario's reference length and velocity
-    const float q = 0.5f * ctx->dens * sim.params.inlet_velocity * sim.params.inlet_velocity * sim.params.length_scale;
+    const real q = 0.5f * ctx->dens * sim.params.inlet_velocity * sim.params.inlet_velocity * sim.params.length_scale;
     printf("%zu,%.6f,%.4f,%zu,%s,%.6e,%.4f,%zu,%s,%.4f,%.4f,%.6e,%.6e,%.4f,%.4f,%.4f,%.4f,%.4f,%.6f,%.6f,%.6e,%.6e\n",
            ctx->step, ctx->time, step_ms,
            pressure.iterations, fluid_solve_status_name(pressure.status),
@@ -63,8 +63,8 @@ static bool dump_fields(const FluidContext* ctx, const char* path) {
         return false;
     }
 
-    std::vector<float> u_center(ctx->num_cells);
-    std::vector<float> v_center(ctx->num_cells);
+    std::vector<real> u_center(ctx->num_cells);
+    std::vector<real> v_center(ctx->num_cells);
     fluid_velocity_centered(ctx, u_center.data(), v_center.data());
 
     fprintf(file, "# grid=%zux%zu dx=%g step=%zu time=%g\ni,j,solid,u,v,p,smoke\n", ctx->x, ctx->y, ctx->dx, ctx->step, ctx->time);
@@ -90,7 +90,7 @@ int run_headless(const RunConfig& config, const HeadlessOptions& options) {
 
     // Room for the first solve: its initial residual and at most one per iteration
     std::vector<size_t> history_iterations;
-    std::vector<float> history_residuals;
+    std::vector<real> history_residuals;
     if (!options.history.empty()) {
         const size_t capacity = sim.ctx->tol.max_iter + 1;
         history_iterations.resize(capacity);

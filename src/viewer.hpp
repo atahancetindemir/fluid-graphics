@@ -74,9 +74,14 @@ private:
     bool load_view_defaults = true;     // The next attach takes the scenario's visualization defaults
 
     // Scratch buffers for the views that need derived fields, sized with the grid.
-    std::vector<float> velocity_magnitudes;
-    std::vector<float> u_centered;
-    std::vector<float> v_centered;
+    std::vector<real> velocity_magnitudes;
+    std::vector<real> u_centered;
+    std::vector<real> v_centered;
+
+    // Float copies for the renderer when the solver runs in double precision
+    std::vector<float> upload_field;
+    std::vector<float> upload_u;
+    std::vector<float> upload_v;
 };
 
 #endif // VIEWER_HPP

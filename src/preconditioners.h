@@ -10,12 +10,12 @@ typedef enum {
 } PrecondType;
 
 // Jacobi preconditioner: M_inv = diag(A)^(-1)
-void precondition_jacobi(FluidContext* ctx, float* z, const float* r);
+void precondition_jacobi(FluidContext* ctx, real* z, const real* r);
 
 // Identity preconditioner (no preconditoning)
-void precondition_identity(FluidContext* ctx, float* z, const float* r);
+void precondition_identity(FluidContext* ctx, real* z, const real* r);
 
 // Placeholder for multigrid preconditioner (not implemented yet)
-void precondition_multigrid(FluidContext* ctx, float* z, const float* r);
+void precondition_multigrid(FluidContext* ctx, real* z, const real* r);
 
 #endif // PRECONDITIONERS_H

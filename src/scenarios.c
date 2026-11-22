@@ -1,7 +1,7 @@
 #include "scenarios.h"
 
 #include <stddef.h>
-#include <math.h>
+#include <tgmath.h>
 
 #include "types.h"
 #include "utilities.h"
@@ -18,18 +18,18 @@ void scenario_update_derived(ScenarioType type, const FluidContext* ctx, Scenari
             break;
 
         case URBAN_CITY:
-            p->length_scale = (float)ctx->x * 0.08f * ctx->dx;
+            p->length_scale = (real)ctx->x * 0.08f * ctx->dx;
             break;
 
         case TAYLOR_GREEN:
             // The box is one period, 2 pi, of the unit wavenumber
-            p->length_scale = (float)(ctx->x - 2) * ctx->dx / (2.0f * PI);
+            p->length_scale = (real)(ctx->x - 2) * ctx->dx / (2.0f * PI);
             break;
 
         case LID_DRIVEN:
         default:
             // The cavity is the fluid cells between the wall columns
-            p->length_scale = (float)(ctx->x - 2) * ctx->dx;
+            p->length_scale = (real)(ctx->x - 2) * ctx->dx;
             break;
     }
 }
@@ -166,33 +166,33 @@ void init_airfoil(FluidContext* ctx, ScenarioParams p) {
     bound_build_outer_walls(ctx, 0, 0, 1, 0);
 
     // Airfoil dimensions and leading edge position
-    float chord = p.chord_length * ctx->dx;
-    float start_x = p.obstacle_x * ctx->dx;
-    float center_y = p.obstacle_y * ctx->dx;
+    real chord = p.chord_length * ctx->dx;
+    real start_x = p.obstacle_x * ctx->dx;
+    real center_y = p.obstacle_y * ctx->dx;
 
     // Points are rotated about the leading edge by the angle of attack
-    float cos_a = cosf(p.angle_of_attack * PI / 180.0f);
-    float sin_a = sinf(p.angle_of_attack * PI / 180.0f);
+    real cos_a = cos(p.angle_of_attack * PI / 180.0f);
+    real sin_a = sin(p.angle_of_attack * PI / 180.0f);
 
     // NACA 0012 Parameters, symmetric
-    float m_camber = 0.00f; // Max camber (0%)
-    float p_camber = 0.40f; // Max camber position, unused without camber
-    float t_thick  = 0.12f; // Max thickness (12%)
+    real m_camber = 0.00f; // Max camber (0%)
+    real p_camber = 0.40f; // Max camber position, unused without camber
+    real t_thick  = 0.12f; // Max thickness (12%)
 
     for (size_t i = 1; i < ctx->x - 1; i++) {
         for (size_t j = 1; j < ctx->y - 1; j++) {
-            float wx = i * ctx->dx - start_x;
-            float wy = j * ctx->dx - center_y;
-            float px = cos_a * wx - sin_a * wy;
-            float py = sin_a * wx + cos_a * wy;
-            float x_c = px / chord;
+            real wx = i * ctx->dx - start_x;
+            real wy = j * ctx->dx - center_y;
+            real px = cos_a * wx - sin_a * wy;
+            real py = sin_a * wx + cos_a * wy;
+            real x_c = px / chord;
 
             if (x_c >= 0.0f && x_c <= 1.0f) {
-                float safe_x_c = (x_c > 0.0f) ? x_c : 0.0f;
+                real safe_x_c = (x_c > 0.0f) ? x_c : 0.0f;
 
                 // Thickness distribution
-                float y_t = 5.0f * t_thick * chord * (
-                    0.2969f * sqrtf(safe_x_c) - 
+                real y_t = 5.0f * t_thick * chord * (
+                    0.2969f * sqrt(safe_x_c) - 
                     0.1260f * x_c - 
                     0.3516f * x_c * x_c + 
                     0.2843f * x_c * x_c * x_c - 
@@ -205,7 +205,7 @@ void init_airfoil(FluidContext* ctx, ScenarioParams p) {
                 }
 
                 // Camber line calculation
-                float y_c = 0.0f;
+                real y_c = 0.0f;
                 if (safe_x_c < p_camber) {
                     y_c = chord * (m_camber / (p_camber * p_camber)) * (2.0f * p_camber * safe_x_c - safe_x_c * safe_x_c);
                 } else {
@@ -229,7 +229,7 @@ void apply_sources_airfoil(FluidContext* ctx, ScenarioParams p) {
     size_t spacing = ctx->y / 32;
     size_t half_width = ctx->y / 256;
     for (int k = -2; k <= 2; k++) {
-        size_t center = (size_t)(p.obstacle_y + (float)k * (float)spacing);
+        size_t center = (size_t)(p.obstacle_y + (real)k * (real)spacing);
         for (size_t j = center - half_width; j <= center + half_width; j++)
             ctx->smoke[IX(ctx, 2, j)] = 1.0f;
     }
@@ -312,27 +312,27 @@ void init_taylor_green(FluidContext* ctx, ScenarioParams p) {
     bound_build_outer_walls(ctx, 1, 1, 1, 1);
 
     // Exact solution at t = 0
-    float dx = ctx->dx;
-    float speed = p.inlet_velocity;
+    real dx = ctx->dx;
+    real speed = p.inlet_velocity;
     for (size_t i = 1; i < ctx->x; i++) {
         for (size_t j = 1; j < ctx->y - 1; j++) {
-            float x = (float)(i - 1) * dx;
-            float y = ((float)j - 0.5f) * dx;
-            ctx->u[IX_U(ctx, i, j)] = speed * sinf(x) * cosf(y);
+            real x = (real)(i - 1) * dx;
+            real y = ((real)j - 0.5f) * dx;
+            ctx->u[IX_U(ctx, i, j)] = speed * sin(x) * cos(y);
         }
     }
     for (size_t i = 1; i < ctx->x - 1; i++) {
         for (size_t j = 1; j < ctx->y; j++) {
-            float x = ((float)i - 0.5f) * dx;
-            float y = (float)(j - 1) * dx;
-            ctx->v[IX_V(ctx, i, j)] = -speed * cosf(x) * sinf(y);
+            real x = ((real)i - 0.5f) * dx;
+            real y = (real)(j - 1) * dx;
+            ctx->v[IX_V(ctx, i, j)] = -speed * cos(x) * sin(y);
         }
     }
     for (size_t i = 1; i < ctx->x - 1; i++) {
         for (size_t j = 1; j < ctx->y - 1; j++) {
-            float x = ((float)i - 0.5f) * dx;
-            float y = ((float)j - 0.5f) * dx;
-            ctx->p[IX(ctx, i, j)] = 0.25f * ctx->dens * speed * speed * (cosf(2.0f * x) + cosf(2.0f * y));
+            real x = ((real)i - 0.5f) * dx;
+            real y = ((real)j - 0.5f) * dx;
+            ctx->p[IX(ctx, i, j)] = 0.25f * ctx->dens * speed * speed * (cos(2.0f * x) + cos(2.0f * y));
 
             // Smoke bands show the vortices turning
             ctx->smoke[IX(ctx, i, j)] = ((j - 1) * 16 / (ctx->y - 2)) % 2 ? 1.0f : 0.0f;
@@ -355,19 +355,19 @@ void apply_boundaries_taylor_green(FluidContext* ctx, ScenarioParams p) {
 
 void measure_error_taylor_green(FluidContext* ctx, ScenarioParams p) {
     // Amplitude of the exact solution at the current time, unit wavenumber
-    float dx = ctx->dx;
-    float amplitude = p.inlet_velocity * expf(-2.0f * ctx->visc / ctx->dens * (float)ctx->time);
+    real dx = ctx->dx;
+    real amplitude = p.inlet_velocity * exp(-2.0f * ctx->visc / ctx->dens * (real)ctx->time);
     double sum_sq = 0.0;
     size_t faces = 0;
-    float max_err = 0.0f;
+    real max_err = 0.0f;
 
     // Wall faces are zero in both solutions and left out
     #pragma omp parallel for schedule(static) reduction(+:sum_sq, faces) reduction(max:max_err)
     for (size_t i = 2; i < ctx->x - 1; i++) {
         for (size_t j = 1; j < ctx->y - 1; j++) {
-            float x = (float)(i - 1) * dx;
-            float y = ((float)j - 0.5f) * dx;
-            float err = fabsf(ctx->u[IX_U(ctx, i, j)] - amplitude * sinf(x) * cosf(y));
+            real x = (real)(i - 1) * dx;
+            real y = ((real)j - 0.5f) * dx;
+            real err = fabs(ctx->u[IX_U(ctx, i, j)] - amplitude * sin(x) * cos(y));
             sum_sq += (double)err * err;
             faces++;
             max_err = MAX(max_err, err);
@@ -377,15 +377,15 @@ void measure_error_taylor_green(FluidContext* ctx, ScenarioParams p) {
     #pragma omp parallel for schedule(static) reduction(+:sum_sq, faces) reduction(max:max_err)
     for (size_t i = 1; i < ctx->x - 1; i++) {
         for (size_t j = 2; j < ctx->y - 1; j++) {
-            float x = ((float)i - 0.5f) * dx;
-            float y = (float)(j - 1) * dx;
-            float err = fabsf(ctx->v[IX_V(ctx, i, j)] + amplitude * cosf(x) * sinf(y));
+            real x = ((real)i - 0.5f) * dx;
+            real y = (real)(j - 1) * dx;
+            real err = fabs(ctx->v[IX_V(ctx, i, j)] + amplitude * cos(x) * sin(y));
             sum_sq += (double)err * err;
             faces++;
             max_err = MAX(max_err, err);
         }
     }
 
-    ctx->exact_error_rms = amplitude > 0.0f ? (float)sqrt(sum_sq / (double)faces) / amplitude : 0.0f;
+    ctx->exact_error_rms = amplitude > 0.0f ? (real)sqrt(sum_sq / (double)faces) / amplitude : 0.0f;
     ctx->exact_error_max = amplitude > 0.0f ? max_err / amplitude : 0.0f;
 }

@@ -5,7 +5,7 @@
 #include "types.h"
 #include "utilities.h"
 
-void precondition_jacobi(FluidContext* ctx, float* z, const float* r) {
+void precondition_jacobi(FluidContext* ctx, real* z, const real* r) {
     #pragma omp parallel for schedule(static)
     for (size_t i = 1; i < ctx->x - 1; i++) {
         for (size_t j = 1; j < ctx->y - 1; j++) {
@@ -19,16 +19,16 @@ void precondition_jacobi(FluidContext* ctx, float* z, const float* r) {
             if (!ctx->solid[IX(ctx, i, j+1)]) neighbors++;
 
             // Diagonal of A is -neighboors
-            float diag = (neighbors > 0) ? -(float)neighbors : -4.0f;
+            real diag = (neighbors > 0) ? -(real)neighbors : -4.0f;
             z[idx] = r[idx] / diag;
         }
     }
 }
 
-void precondition_identity(FluidContext* ctx, float* z, const float* r) {
-    memcpy(z, r, ctx->num_cells * sizeof(float));
+void precondition_identity(FluidContext* ctx, real* z, const real* r) {
+    memcpy(z, r, ctx->num_cells * sizeof(real));
 }
 
-void precondition_multigrid(FluidContext* ctx, float* z, const float* r) {
-    memcpy(z, r, ctx->num_cells * sizeof(float));
+void precondition_multigrid(FluidContext* ctx, real* z, const real* r) {
+    memcpy(z, r, ctx->num_cells * sizeof(real));
 }
