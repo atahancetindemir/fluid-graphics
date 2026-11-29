@@ -258,7 +258,6 @@ LICENSE
   the thing to watch.
 - In a closed domain like the cavity, pressure is fixed only up to a constant: differences mean
   something, absolute values do not.
-- The cavity has published reference profiles; this engine has not been checked against them.
 
 ## References
 
