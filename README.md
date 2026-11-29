@@ -258,8 +258,6 @@ LICENSE
   the thing to watch.
 - In a closed domain like the cavity, pressure is fixed only up to a constant: differences mean
   something, absolute values do not.
-- No scenario has a closed-form solution, so accuracy can only be judged against reference data,
-  never against exact error.
 - The cavity has published reference profiles; this engine has not been checked against them.
 
 ## References
