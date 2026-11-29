@@ -256,10 +256,6 @@ LICENSE
 
 - No turbulence model. Results hold while the flow stays laminar; the reported Reynolds number is
   the thing to watch.
-- Convergence is judged by how much the pressure still changes, not by the residual. A solve that
-  has merely slowed down looks like one that has converged.
-- Divergence left after the projection is the direct measure of how well it worked. The panel does
-  not show it.
 - In a closed domain like the cavity, pressure is fixed only up to a constant: differences mean
   something, absolute values do not.
 - No scenario has a closed-form solution, so accuracy can only be judged against reference data,
