@@ -104,7 +104,7 @@ inline const char* scenario_name(ScenarioType type) {
 // What a run is made of: the scenario and indices into the option tables. The command line fills it
 // at start-up and the panel edits it.
 struct RunConfig {
-    ScenarioType scenario_type = KARMAN_VORTEX;
+    ScenarioType scenario_type = URBAN_CITY;
     int run_mode_index = find_option(run_mode_options, "interactive");
     int advection_index = find_option(advection_options, "maccormack");
     int solver_index = find_option(solver_options, "rbgs");
