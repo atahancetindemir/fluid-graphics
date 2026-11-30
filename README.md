@@ -1,42 +1,108 @@
-# A 2D Incompressible Navier–Stokes Solver with a Real-Time Viewer
+# A 2D Incompressible Navier–Stokes Solver
 
-Staggered MAC grid, six selectable pressure solvers, and an interactive OpenGL 3.3 front-end.
+This project simulates two-dimensional incompressible flow and draws smoke, pressure and velocity.
+The scenario, the schemes and the physical parameters can be changed during a run. A headless mode
+runs the solver without a window and writes its measurements as CSV. The figures below come from
+these runs.
 
-The solver is plain C11 with OpenMP; the viewer is C++17 (GLFW + glad + Dear ImGui). The solver has
-no graphics dependency: the viewer reads simulation fields straight out of engine memory, with no
-file exchange between the two. Everything runs interactively at grid sizes around $256^2$.
+The solver is transient and pressure-based. It uses a projection (fractional-step) method on a
+uniform staggered Cartesian grid. Advection is MacCormack, and diffusion and pressure use finite
+differences. Obstacles are solid cells, and the flow is laminar. The solver is written in C with
+OpenMP. The viewer uses C++, OpenGL and Dear ImGui.
 
-Header extensions mark the language boundary: `.h` headers are C and callable from either side,
-`.hpp` headers are C++ only. `Renderer` owns the window and the GL resources and never sees a
-`FluidContext`; `Viewer` is the single place where the solver and the renderer meet.
+## Building
 
-## Governing equations
+You need CMake 3.20 or newer, a C11/C++17 compiler and OpenGL 3.3. CMake downloads GLFW and Dear
+ImGui, and glad is in the repository.
 
-The solver integrates the incompressible Navier–Stokes equations for a Newtonian fluid with
-constant density and viscosity:
+```bash
+cmake -B build
+cmake --build build -j
+./build/fluid-graphics
+```
 
-$$
-\frac{\partial \mathbf{u}}{\partial t} + (\mathbf{u} \cdot \nabla)\mathbf{u}
-= -\frac{1}{\rho}\nabla p + \nu \nabla^2 \mathbf{u}, \qquad \nabla \cdot \mathbf{u} = 0
-$$
+Run it from the repository root, where its shaders are. The default build is `Release` with double
+precision. Add `-DFLUID_DOUBLE=OFF` for single precision. Tested with GCC on Linux and WSL2.
 
-with $\mu$ the dynamic viscosity, which is what the solver takes as input, and $\nu = \mu/\rho$ the
-kinematic viscosity. Smoke is carried as a passive scalar $s$:
+## Running
 
-$$
-\frac{\partial s}{\partial t} + (\mathbf{u} \cdot \nabla)s = 0
-$$
+```bash
+./build/fluid-graphics --scenario airfoil
+./build/fluid-graphics --headless --scenario karman --steps 2000 > karman.csv
+```
 
-The Reynolds number reported in the UI is $\mathrm{Re} = \rho U L / \mu$, where $U$ and $L$ are the
-characteristic velocity and length scale supplied by the active scenario.
+| Option | Meaning |
+| --- | --- |
+| `--scenario` | `lid`, `karman`, `airfoil`, `urban` or `taylor-green` |
+| `--mode` | `interactive` or `benchmark` |
+| `--advection` | `maccormack` or `semi-lagrangian` |
+| `--solver`, `--preconditioner` | Pressure solver and, for PCG, its preconditioner |
+| `--scale K` | K times more cells per side for the same physics |
+| `--headless` | Runs without a window and writes one CSV row per step to stdout: timings, solver outcome and diagnostics |
+| `--steps`, `--every` | Run length and output interval |
+| `--re`, `--omega` | Override the Reynolds number or fix the relaxation factor |
+| `--dump`, `--history` | Write the final fields, or the residuals of the first pressure solve |
 
-## Discretisation
+Options above `--headless` also work for the window. The ones below it need `--headless`. Run
+`--help` to list them all, and set `OMP_NUM_THREADS` to choose the thread count.
 
-### Staggered (MAC) grid
+In interactive mode every parameter can be changed during a run. Benchmark mode uses the preset
+physics and a tighter tolerance. In the window it also locks the schemes to MacCormack and RBGS.
 
-Pressure, divergence and smoke live at cell centres; velocity components live on the cell faces they
-are normal to. This keeps the pressure-velocity coupling tight and avoids the odd-even decoupling a
-collocated grid suffers from.
+## Layout
+
+```
+src/
+  core.c/.h             solver: advection, diffusion, projection, pressure solvers, diagnostics
+  boundaries.c/.h       boundary condition primitives
+  scenarios.c/.h        scenario geometry, sources and boundaries
+  setup.c/.h            default setup of each scenario
+  preconditioners.c/.h  CG preconditioners
+  utilities.h           indexing macros, stencils, interpolation
+  types.h               FluidContext and scenario parameters
+  options.hpp           option tables shared by the window and the command line
+  simulation.cpp/.hpp   starting, restarting and reloading a run
+  cli.cpp/.hpp          command-line parsing
+  headless.cpp/.hpp     headless runs: CSV on stdout
+  viewer.cpp/.hpp       control panel and overlay, binds the solver to the renderer
+  renderer.cpp/.hpp     OpenGL field and arrow rendering
+  main.cpp              entry point: headless run or window loop
+assets/shaders/         GLSL 3.30 field and arrow shaders
+docs/bench/             measurement scripts, Ghia et al. reference data, results
+docs/media/             figures
+external/glad/          OpenGL loader
+```
+
+## Scenarios
+
+| Scenario | In this repository |
+| --- | --- |
+| Lid-driven cavity | Compared with Ghia et al. (1982) |
+| Kármán vortex street | Cylinder in a channel with symmetry edges |
+| Airfoil | NACA 0012 at an angle of attack, open at the top and bottom, with drag and lift |
+| Urban city | City blocks of different sizes in plan view, between symmetry walls |
+| Taylor–Green vortex | Measures the error against the exact solution |
+
+Each scenario has a dimensionless default setup and its own Reynolds range.
+
+## Controls
+
+The panel next to the field has four groups:
+
+- **Visualization**: smoke, pressure, velocity magnitude, vectors, or a field with vectors on top,
+  plus arrow spacing and scale and the number of steps per frame
+- **Scenario**: the scenario and the run mode
+- **Solver**: advection scheme, pressure solver, preconditioner, and an automatic or fixed $\omega$
+- **Parameters**: inlet velocity, Reynolds number and time step, locked in benchmark mode
+
+*Restart* starts over with the current settings. *Load Defaults* brings back the preset. The overlay
+in the corner shows the run state, the last solver results and the diagnostics below.
+
+## How it works
+
+### Grid
+
+The grid is a staggered MAC grid:
 
 ```
         +--------v[i][j+1]--------+
@@ -48,243 +114,217 @@ collocated grid suffers from.
         +---------v[i][j]---------+
 ```
 
-Both face velocities on an axis are stored with the same sign convention, so the divergence is the
-difference of the outgoing and incoming face values.
+Obstacles are cells in a solid mask and have stair-stepped edges. The indexing macros `IX`, `IX_U`
+and `IX_V` are in [src/utilities.h](src/utilities.h).
 
-Array extents: $p, s \in \mathbb{R}^{M \times N}$, $u \in \mathbb{R}^{(M+1) \times N}$,
-$v \in \mathbb{R}^{M \times (N+1)}$. Indexing macros `IX`, `IX_U`, `IX_V` live in
-[src/utilities.h](src/utilities.h).
+### Equations
 
-Geometry is a per-cell `uint8_t` solid mask: arbitrary static obstacles, stair-stepped rather than
-cut-cell.
+The solver integrates the incompressible Navier–Stokes equations. Smoke is a passive scalar $s$:
 
-### Time integration
+$$
+\frac{\partial \mathbf{u}}{\partial t} + (\mathbf{u} \cdot \nabla)\mathbf{u}
+= -\frac{1}{\rho}\nabla p + \nu \nabla^2 \mathbf{u}, \qquad \nabla \cdot \mathbf{u} = 0, \qquad
+\frac{\partial s}{\partial t} + (\mathbf{u} \cdot \nabla)s = 0
+$$
 
-One step is Chorin's projection method with first-order operator splitting
+The Reynolds number is $\mathrm{Re} = U L / \nu$, with the scenario's velocity $U$ and length $L$.
+The Reynolds slider sets $\nu$.
+
+### A time step
+
+Each step is Chorin's projection method with first-order operator splitting
 ([`fluid_step`](src/core.c)):
 
 $$
 \mathbf{u}^n
 \xrightarrow{\text{advect}} \mathbf{u}^a
-\xrightarrow{\text{diffuse}} \mathbf{u}^*
+\xrightarrow{\text{diffuse}} \mathbf{u}^{\ast}
 \xrightarrow{\text{project}} \mathbf{u}^{n+1}
 $$
 
-Boundary conditions are re-applied after every stage. The passive scalar is advected after the
-projection, so smoke is carried by the divergence-free field rather than the intermediate one. The
-scheme is first-order accurate in time and the splitting error is $O(\Delta t)$.
+Sources are added first. Boundary conditions are applied after each stage. Smoke is advected last.
 
-## Numerical methods per stage
+### Advection
 
-### Advection, semi-Lagrangian
-
-Each face value is found by tracing the characteristic backwards one step and interpolating:
+Advection uses MacCormack's method with a limiter (Selle et al. 2008). Semi-Lagrangian advection is
+the first-order alternative. Departure points are traced back with a midpoint (RK2) step. MacCormack
+advects forward to $\hat\phi$, back to $\tilde\phi$, and corrects with half the difference:
 
 $$
-\mathbf{u}^a(\mathbf{x}) = \mathbf{u}^n\left(\mathbf{x} - \Delta t \mathbf{u}^n(\mathbf{x})\right)
+\phi^a = \hat\phi + \tfrac{1}{2}\left(\phi^n - \tilde\phi\right)
 $$
-
-with bilinear interpolation at the departure point and clamping to keep the sample inside the
-domain. The off-component velocity at each face is the four-point average of its neighbours.
-
-The scheme is unconditionally stable, with no CFL limit, and first order in space and time.
 
 ### Diffusion
 
-The viscous term is applied with a 5-point Laplacian. The scheme is chosen from the diffusion number
+Viscosity is implicit (backward Euler) with a 5-point Laplacian. With $a = \nu \Delta t / \Delta x^2$,
+each velocity face solves
 
 $$
-a = \frac{\nu \Delta t}{\Delta x^2}
+(1 + 4a) u_{ij} - a\left(u_{i-1,j} + u_{i+1,j} + u_{i,j-1} + u_{i,j+1}\right) = u^a_{ij}
 $$
 
-| Condition | Scheme |
-| --- | --- |
-| $a < 1/4$ | Explicit (forward Euler), one pass |
-| $a \geq 1/4$ | Implicit (backward Euler), 20 Gauss–Seidel sweeps |
-
-$a = 1/4$ is the stability limit of the explicit 2D scheme, so the switch keeps diffusion stable at
-any $\Delta t$. The same explicit/implicit pair exists for the passive scalar, but the step does not
-call it: smoke is transported by advection alone.
+with red-black Gauss–Seidel. Smoke is only advected.
 
 ### Projection
 
-The divergence of the intermediate field becomes the right-hand side of a Poisson problem for
-pressure:
+Pressure comes from a Poisson equation, and its gradient removes the divergence:
 
 $$
-\nabla^2 p = \frac{\rho}{\Delta t} \nabla \cdot \mathbf{u}^*
+\nabla^2 p = \frac{\rho}{\Delta t} \nabla \cdot \mathbf{u}^{\ast}, \qquad
+\mathbf{u}^{n+1} = \mathbf{u}^{\ast} - \frac{\Delta t}{\rho} \nabla p
 $$
 
-discretised with the standard 5-point stencil. Solid neighbours are handled by substituting the
-centre value, which imposes a homogeneous Neumann condition $\partial p / \partial n = 0$ at walls.
-The correction is then
+Solid neighbours take the centre value, which gives $\partial p / \partial n = 0$ at walls. Each solve
+starts from the previous pressure. In closed domains, pressure is defined up to a constant.
 
-$$
-\mathbf{u}^{n+1} = \mathbf{u}^* - \frac{\Delta t}{\rho} \nabla p
-$$
+### Pressure solvers
 
-Pressure is warm-started from the previous step rather than zeroed. This cuts the iteration count
-substantially, and it is also why an under-converged solve does not stay contained: the leftover
-divergence is carried into the next step.
+Three routines solve the Poisson equation in five configurations:
 
-## Pressure solvers
-
-Three solver routines are selectable at runtime. Together with the relaxation factor and the
-preconditioner they cover six classical methods on the same discrete system:
-
-| Configuration | Routine | Setting |
+| Name | Routine | Setting |
 | --- | --- | --- |
-| Gauss–Seidel | SOR | $\omega = 1$ |
-| SOR | SOR | $\omega = \omega_{\text{opt}}$ |
-| Red-black Gauss–Seidel | RBGS | $\omega = 1$ |
-| Red-black SOR | RBGS | $\omega = \omega_{\text{opt}}$ |
+| GS | RBGS | $\omega = 1$ |
+| SOR | SOR | Automatic $\omega$ |
+| RBGS | RBGS | Automatic $\omega$ |
 | CG | PCG | Identity preconditioner |
-| PCG | PCG | Jacobi preconditioner |
+| PCG (Jacobi) | PCG | Jacobi preconditioner |
 
-SOR is lexicographic and sequential by construction, which makes it the serial reference. The
-red-black colouring splits the same sweep into two passes with no intra-pass dependency, so it
-parallelises; PCG parallelises throughout. The relaxation factor defaults to the theoretical
-optimum for a square grid,
+SOR runs on one thread. RBGS and PCG run in parallel. The Multigrid option is a placeholder that
+acts as the identity. Automatic $\omega$ is the asymptotic optimum, capped on large grids:
 
 $$
-\omega_{\text{opt}} = \frac{2}{1 + \sin(\pi / M)}
+\rho_J = \frac{1}{2}\left(\cos\frac{\pi}{M} + \cos\frac{\pi}{N}\right), \qquad
+\omega_{\text{opt}} = \frac{2}{1 + \sqrt{1 - \rho_J^2}}
 $$
 
-clamped to $[1.0, 1.99]$. PCG ignores it, and the UI disables the control when PCG is selected.
+Untick *Auto Omega* to set $\omega$ yourself.
 
-All three routines stop on the maximum change between iterations,
+A solve stops when the residual $r = Ap - b$ meets
+$\max|r| \le \max(\varepsilon_{\text{rel}} \max|b|, \varepsilon_{\text{abs}})$, or at an iteration
+cap. The tolerance depends on the run mode. Each solve ends as *converged*, *capped* or *stalled*.
 
-$$
-\max_{ij} \left| p^{k+1}_{ij} - p^k_{ij} \right| < \varepsilon
-$$
+### Boundary conditions
 
-In RBGS the change is measured over the black pass only, which runs second and therefore already
-sees the red updates.
+Scenarios combine the primitives in [src/boundaries.h](src/boundaries.h). The outer rows and
+columns are ghost cells. $u_g$ is the tangential velocity in a ghost cell.
 
-### Preconditioners
+| Condition | Velocity | Pressure | Used by |
+| --- | --- | --- | --- |
+| Solid | $0$ on its faces | $\partial p/\partial n = 0$ | Obstacles |
+| No-slip wall | $u_g = -u$ | $\partial p/\partial n = 0$ | Cavity walls |
+| Moving lid | $u_g = 2U - u$ | $\partial p/\partial n = 0$ | Cavity |
+| Symmetry | $u_g = u$ | $\partial p/\partial n = 0$ | Kármán and urban edges, Taylor–Green walls |
+| Inlet | $u = U$ | $\partial p/\partial n = 0$ | Kármán, airfoil, urban |
+| Outlet | Zero gradient | $p = 0$ | Kármán, airfoil, urban |
+| Opening | Open | $p = 0$ | Airfoil |
 
-| Type | Definition |
+Smoke comes from each scenario's source term.
+
+### Diagnostics
+
+After every step the solver measures:
+
+| Quantity | Meaning |
 | --- | --- |
-| Identity | No preconditioning, reducing PCG to plain CG |
-| Jacobi | $M^{-1} = \mathrm{diag}(A)^{-1}$, built from the live solid-neighbour count of each cell |
-| Multigrid | Not implemented yet |
+| Continuity | Divergence left after the projection, as the net flux of each cell over $U$ |
+| Mass balance | Inflow and outflow through each side of the domain |
+| Courant number | $\frac{\Delta t}{2\Delta x}$ times the sum of a cell's face speeds |
+| Forces | Pressure and viscous force on the obstacles, as drag and lift coefficients |
+| Exact error | Taylor–Green only: velocity error against the exact solution, relative to its amplitude |
 
-## Boundary conditions
+## Validation
 
-Composed per scenario from primitives in [src/boundaries.h](src/boundaries.h):
+All validation runs use MacCormack advection and RBGS.
 
-- **No-slip** ($\mathbf{u} = 0$) on solid cells
-- **Free-slip** (zero normal velocity) on the horizontal walls
-- **Inlet**: prescribed velocity on the left edge with an optional smoke band
-- **Outlet**: zero-gradient on the right edge
+![Lid-driven cavity against Ghia et al.](docs/media/ghia.png)
 
-## Scenarios
+*Lid-driven cavity, 128² fluid cells: u on the vertical centre line (a), v on the horizontal centre
+line (b).*
 
-| Scenario | Setup |
-| --- | --- |
-| **Lid-driven cavity** | Closed box, tangential velocity on the lid. The standard benchmark case |
-| **Kármán vortex street** | Inlet-outlet channel with a circular obstacle; position and radius are adjustable |
-| **NACA 2412 airfoil** | Analytic section rasterised into the solid mask, at zero angle of attack |
-| **Urban city** | Rectangular building blocks in a channel |
+| Re | Largest difference in u | Largest difference in v |
+| --- | --- | --- |
+| 100 | 0.0038 U | 0.0082 U |
+| 400 | 0.0075 U | 0.0067 U |
+| 1000 | 0.0148 U | 0.0139 U |
 
-## Building
+The reference values are in [docs/bench/ghia1982.csv](docs/bench/ghia1982.csv), as printed in the
+paper. Three of them are misprints. They are flagged in the file and left out of the comparison.
 
-Requires CMake 3.20 or newer, a C11/C++17 compiler, and OpenGL 3.3. GLFW and Dear ImGui are fetched
-automatically by CMake; glad is vendored.
+![Taylor-Green vortex against the exact solution](docs/media/taylor_green.png)
+
+*Taylor–Green vortex, Re 100.*
+
+| Fluid cells | RMS error | Largest error | Order |
+| --- | --- | --- | --- |
+| 64² | 6.78e-2 | 1.47e-1 | |
+| 128² | 3.40e-2 | 6.82e-2 | 0.99 |
+| 256² | 1.56e-2 | 2.88e-2 | 1.12 |
+| 512² | 5.35e-3 | 9.99e-3 | 1.55 |
+
+## Performance
+
+Measured on an Intel Core i5-12400F (6 cores, 12 threads) under WSL2, in double precision, with
+threads pinned to cores.
+
+![Grid scaling](docs/media/grid_scaling.png)
+
+*Taylor–Green vortex, RBGS, 6 threads.*
+
+![Parallel scaling](docs/media/parallel_scaling.png)
+
+*Taylor–Green vortex, 512² fluid cells, median of ten runs.*
+
+Under WSL2, runs at three threads split into two groups about 20% apart. This causes the dip.
+
+![Pressure solvers](docs/media/solvers.png)
+
+*Lid-driven cavity, 256² fluid cells, Re 1000, starting from rest.*
+
+### Reproducing the figures
+
+Run these from the repository root:
 
 ```bash
-cmake -B build
-cmake --build build -j
-./build/fluid-graphics
+python3 docs/bench/run.py accuracy
+python3 docs/bench/run.py timing
+python3 docs/bench/plot.py
 ```
 
-Run the binary from the repository root. Shader paths are resolved relative to the working
-directory, so starting it from anywhere else gives a black window and a shader compile error on
-stderr.
-
-The build defaults to `Release`. `Debug` is roughly an order of magnitude slower on the solver hot
-path. On Linux, GLFW is configured for X11 and Wayland is disabled.
-
-OpenMP is used when found: the solver core compiles and runs serially without it. The viewer
-currently does not, since it queries the thread count unconditionally.
-
-## Controls
-
-The ImGui panel is grouped by what a control actually affects, with frame time, the live Reynolds
-number and the OpenMP thread count reported at the top.
-
-- **Visualisation**: smoke, pressure, velocity magnitude, vector field, or field plus vectors
-- **Scenario**: switching reloads the scenario defaults
-- **Solver**: pressure solver and preconditioner, both switchable mid-run
-- **Kármán obstacle**: centre and radius, with *Rebuild Solids* to re-rasterise the mask
-- **Reset**: restarts with your current parameters instead of the scenario defaults, so you can
-  re-run the same configuration from $t = 0$
-
-Parameters:
-
-| Control | Effect |
-| --- | --- |
-| Inlet velocity | Characteristic velocity $U$ of the scenario; also feeds the reported Reynolds number |
-| Viscosity | Dynamic viscosity $\mu$, on a logarithmic slider |
-| $\Delta t$ | Time step. Advection is unconditionally stable, so this trades accuracy for speed rather than stability |
-| $\omega$ | Relaxation factor, automatic by default, disabled under PCG |
-| Poisson iteration cap | Upper bound on solver iterations. A safety cap rather than a tuning knob: the convergence threshold is the real stopping control, and a low cap leaves the projection under-solved |
-| Substeps per frame | Simulation steps taken per rendered frame |
-| Arrow stride | Sampling interval of the vector overlay |
-| Arrow scale | Length scaling of the vector overlay |
-
-## Layout
-
-```
-src/
-  core.c/.h            solver: advection, diffusion, projection, lifecycle
-  boundaries.c/.h      boundary condition primitives
-  scenarios.c/.h       scenario definitions and geometry
-  preconditioners.c/.h CG preconditioners
-  utilities.h          indexing macros, stencils, diagnostics
-  types.h              FluidContext and scenario parameters
-  renderer.cpp/.hpp    OpenGL field and arrow rendering
-  viewer.cpp/.hpp      binds solver to renderer: ImGui panel, frame step
-  main.cpp             entry point: constructs the two layers, runs the loop
-assets/shaders/        GLSL 3.30 field and arrow shaders
-external/glad/         vendored GL loader
-CMakeLists.txt         build: fetches GLFW and imgui, links OpenMP when found
-LICENSE
-```
-
-## Limitations
-
-- No turbulence model. Results hold while the flow stays laminar; the reported Reynolds number is
-  the thing to watch.
-- In a closed domain like the cavity, pressure is fixed only up to a constant: differences mean
-  something, absolute values do not.
+You need numpy, pandas and matplotlib. `run.py` writes the CSVs to
+[docs/bench/data](docs/bench/data), and `plot.py` draws the figures and prints the tables. Run the
+timing on an idle machine.
 
 ## References
 
 - Harlow, F. H. & Welch, J. E. (1965). Numerical calculation of time-dependent viscous
-  incompressible flow. *Physics of Fluids*, 8(12), 2182–2189. The MAC grid.
+  incompressible flow of fluid with free surface. *Physics of Fluids*, 8(12), 2182–2189. The MAC
+  grid.
 - Chorin, A. J. (1968). Numerical solution of the Navier–Stokes equations. *Mathematics of
   Computation*, 22(104), 745–762. The projection method.
-- Stam, J. (1999). Stable fluids. *ACM SIGGRAPH Proc.*, 121–128. Semi-Lagrangian advection.
-- Barrett, R. et al. (1994). *Templates for the Solution of Linear Systems*. SIAM. The iterative
-  solvers used in the projection stage.
-- Ghia, U., Ghia, K. N. & Shin, C. T. (1982). High-Re solutions for incompressible flow using
-  Navier-Stokes equations and multigrid method. *J. Comput. Phys.*, 48, 387–411. The cavity
-  benchmark.
+- Stam, J. (1999). Stable fluids. *Proceedings of SIGGRAPH '99*, 121–128. Semi-Lagrangian advection.
+- Selle, A., Fedkiw, R., Kim, B., Liu, Y. & Rossignac, J. (2008). An unconditionally stable
+  MacCormack method. *Journal of Scientific Computing*, 35(2–3), 350–371. MacCormack advection and
+  its limiter.
+- Barrett, R. et al. (1994). *Templates for the Solution of Linear Systems: Building Blocks for
+  Iterative Methods*. SIAM. The iterative pressure solvers.
+- Ghia, U., Ghia, K. N. & Shin, C. T. (1982). High-Re solutions for incompressible flow using the
+  Navier-Stokes equations and a multigrid method. *Journal of Computational Physics*, 48(3),
+  387–411. The cavity reference data.
+- Taylor, G. I. & Green, A. E. (1937). Mechanism of the production of small eddies from large ones.
+  *Proceedings of the Royal Society of London A*, 158(895), 499–521. The Taylor–Green vortex.
 - Abbott, I. H. & Von Doenhoff, A. E. (1959). *Theory of Wing Sections*. Dover Publications. The
   NACA section geometry.
-- Bridson, R. (2008). *Fluid Simulation for Computer Graphics*. A K Peters/CRC Press. Practical
-  treatment of the MAC grid, semi-Lagrangian advection and pressure projection together.
-- Anderson, J. D. (1995). *Computational Fluid Dynamics: The Basics with Applications*.
-  McGraw-Hill Education. General background on discretising the governing equations.
+- Bridson, R. (2008). *Fluid Simulation for Computer Graphics*. A K Peters. The MAC grid,
+  semi-Lagrangian advection and pressure projection together.
+- Anderson, J. D. (1995). *Computational Fluid Dynamics: The Basics with Applications*. McGraw-Hill.
+  General background on discretising the governing equations.
 
 ## Influences
 
-- [FluidX3D](https://github.com/ProjectPhysX/FluidX3D), a GPU lattice Boltzmann solver. What pulled me towards CFD in the first place.
-- Müller, M. [Ten Minute Physics]. (2022, 3 Dec). *How to write an Eulerian fluid simulator with
-  200 lines of code* [Video]. YouTube. https://www.youtube.com/watch?v=iKAVRgIrUOU
-- Lague, S. [Sebastian Lague]. (2025, 11 Oct). *Coding adventure: Simulating smoke* [Video].
-  YouTube. https://youtu.be/Q78wvrQ9xsU
+Matthias Müller's [How to write an Eulerian fluid simulator with 200 lines of
+code](https://www.youtube.com/watch?v=iKAVRgIrUOU) and Sebastian Lague's [Coding Adventure: Simulating
+Smoke](https://youtu.be/Q78wvrQ9xsU) helped me understand the MAC grid, semi-Lagrangian advection and
+the Gauss–Seidel pressure solve.
 
 ## License
 
