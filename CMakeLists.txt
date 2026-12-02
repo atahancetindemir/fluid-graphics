@@ -43,6 +43,10 @@ set(IMGUI_EXECUTABLES
     ${imgui_SOURCE_DIR}/backends/imgui_impl_opengl3.cpp
 )
 
+if(MSVC)
+    set(OpenMP_C_FLAGS "/openmp:llvm")
+    set(OpenMP_CXX_FLAGS "/openmp:llvm")
+endif()
 find_package(OpenMP COMPONENTS C CXX)
 
 option(FLUID_DOUBLE "Run the solver in double precision" ON)
@@ -72,6 +76,7 @@ target_include_directories(fluid-graphics PRIVATE
 
 target_link_libraries(fluid-graphics PRIVATE glfw)
 target_compile_definitions(fluid-graphics PRIVATE GLFW_INCLUDE_NONE)
+target_compile_definitions(fluid-graphics PRIVATE "FLUID_ASSET_DIR=\"${CMAKE_CURRENT_SOURCE_DIR}/assets\"")
 if(FLUID_DOUBLE)
     target_compile_definitions(fluid-graphics PRIVATE FLUID_DOUBLE)
 endif()

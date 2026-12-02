@@ -4,7 +4,7 @@ Usage, from the repository root:
     python3 docs/bench/run.py accuracy    validation runs, any time (about 20 minutes)
     python3 docs/bench/run.py timing      timing runs, on an otherwise idle computer (about 15 minutes)
 Options:
-    --bin PATH    the fluid-graphics executable (default build/fluid-graphics)
+    --bin PATH    the fluid-graphics executable (default: the build from the command line or from Visual Studio)
     --out DIR     where the CSVs go (default docs/bench/data)
     --quick       a few steps per case, to check the script rather than to measure
 Then python3 docs/bench/plot.py draws the figures.
@@ -58,16 +58,30 @@ def read_dump(path):
     return u, v
 
 
+def default_binary():
+    candidates = [os.path.join("build", "fluid-graphics"), os.path.join("build", "Release", "fluid-graphics.exe"),
+                  os.path.join("out", "build", "x64-Release", "fluid-graphics.exe")]
+    return next((path for path in candidates if os.path.exists(path)), candidates[0])
+
+
 def cpu_name():
     if sys.platform.startswith("linux"):
         with open("/proc/cpuinfo") as f:
             for line in f:
                 if line.startswith("model name"):
                     return line.split(":", 1)[1].strip()
+    if sys.platform == "win32":
+        import winreg
+        with winreg.OpenKey(winreg.HKEY_LOCAL_MACHINE, r"HARDWARE\DESCRIPTION\System\CentralProcessor\0") as key:
+            return winreg.QueryValueEx(key, "ProcessorNameString")[0].strip()
     return platform.processor() or platform.machine()
 
 
 def physical_cores():
+    if sys.platform == "win32":
+        query = "(Get-CimInstance Win32_Processor | Measure-Object -Property NumberOfCores -Sum).Sum"
+        return int(subprocess.run(["powershell", "-NoProfile", "-Command", query], capture_output=True, text=True,
+                                  check=True).stdout)
     try:
         listing = subprocess.run(["lscpu", "-p=CORE"], capture_output=True, text=True, check=True).stdout
         return len({line for line in listing.splitlines() if not line.startswith("#")})
@@ -180,7 +194,7 @@ def timing():
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("part", choices=("accuracy", "timing"))
-    parser.add_argument("--bin", default=os.path.join("build", "fluid-graphics"))
+    parser.add_argument("--bin", default=default_binary())
     parser.add_argument("--out", default=os.path.join("docs", "bench", "data"))
     parser.add_argument("--quick", action="store_true")
     args = parser.parse_args()

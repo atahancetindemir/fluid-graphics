@@ -355,6 +355,7 @@ void apply_boundaries_taylor_green(FluidContext* ctx, ScenarioParams p) {
 }
 
 void measure_error_taylor_green(FluidContext* ctx, ScenarioParams p) {
+    size_t i;
     // Amplitude of the exact solution at the current time, unit wavenumber
     real dx = ctx->dx;
     real amplitude = p.inlet_velocity * exp(-2.0f * ctx->visc / ctx->dens * (real)ctx->time);
@@ -364,7 +365,7 @@ void measure_error_taylor_green(FluidContext* ctx, ScenarioParams p) {
 
     // Wall faces are zero in both solutions and left out
     #pragma omp parallel for schedule(static) reduction(+:sum_sq, faces) reduction(max:max_err)
-    for (size_t i = 2; i < ctx->x - 1; i++) {
+    for (i = 2; i < ctx->x - 1; i++) {
         for (size_t j = 1; j < ctx->y - 1; j++) {
             real x = (real)(i - 1) * dx;
             real y = ((real)j - 0.5f) * dx;
@@ -376,7 +377,7 @@ void measure_error_taylor_green(FluidContext* ctx, ScenarioParams p) {
     }
 
     #pragma omp parallel for schedule(static) reduction(+:sum_sq, faces) reduction(max:max_err)
-    for (size_t i = 1; i < ctx->x - 1; i++) {
+    for (i = 1; i < ctx->x - 1; i++) {
         for (size_t j = 2; j < ctx->y - 1; j++) {
             real x = ((real)i - 0.5f) * dx;
             real y = (real)(j - 1) * dx;

@@ -32,6 +32,15 @@
     #define GET_TIME_SEC() ((double)clock() / CLOCKS_PER_SEC)
 #endif // _OPENMP
 
+// MSVC's OpenMP needs parallel loop counters declared before the loop
+
+#define OMP_PRAGMA(x) _Pragma(#x)
+#if defined(_MSC_VER) && !defined(__clang__)
+    #define OMP_PARALLEL_FOR_SIMD(...) __pragma(omp parallel for __VA_ARGS__)
+#else
+    #define OMP_PARALLEL_FOR_SIMD(...) OMP_PRAGMA(omp parallel for simd __VA_ARGS__)
+#endif
+
 #if defined(__SSE__) || defined(_M_X64)
     #include <pmmintrin.h>
 #endif
@@ -182,11 +191,12 @@ static inline real compute_implicit_v_update(const FluidContext* ctx, const real
 
 // Dot product of two vectors. Blocks and their order do not depend on the thread count.
 static inline real dot(const real* a, const real* b, size_t n) {
+    size_t k;
     double block_sums[DOT_BLOCKS];
     const size_t block = (n + DOT_BLOCKS - 1) / DOT_BLOCKS;
 
     #pragma omp parallel for schedule(static)
-    for (size_t k = 0; k < DOT_BLOCKS; k++) {
+    for (k = 0; k < DOT_BLOCKS; k++) {
         const size_t end = (k + 1) * block < n ? (k + 1) * block : n;
         double acc = 0.0;
         for (size_t m = k * block; m < end; m++) acc += (double)a[m] * b[m];

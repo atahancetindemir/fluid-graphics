@@ -63,11 +63,12 @@ Y
 */
 
 real calculate_max_residual(const FluidContext* ctx, const real* p, const real* div) {
+    size_t i;
     real max_res = 0.0f;
     real cp = (ctx->dens * ctx->dx * ctx->dx) / ctx->dt;
 
     #pragma omp parallel for reduction(max:max_res)
-    for (size_t i = 1; i < ctx->x - 1; i++) {
+    for (i = 1; i < ctx->x - 1; i++) {
         for (size_t j = 1; j < ctx->y - 1; j++) {
             if (ctx->solid[IX(ctx, i, j)]) continue;
 
@@ -79,25 +80,27 @@ real calculate_max_residual(const FluidContext* ctx, const real* p, const real* 
 }
 
 real calculate_max_velocity(const FluidContext* ctx, const real* u, const real* v) {
+    size_t k;
     real max_velocity = 0.0f;
 
     #pragma omp parallel for reduction(max:max_velocity)
-    for (size_t k = 0; k < (ctx->x + 1) * ctx->y; k++)
+    for (k = 0; k < (ctx->x + 1) * ctx->y; k++)
         max_velocity = MAX(max_velocity, fabs(u[k]));
 
     #pragma omp parallel for reduction(max:max_velocity)
-    for (size_t k = 0; k < ctx->x * (ctx->y + 1); k++)
+    for (k = 0; k < ctx->x * (ctx->y + 1); k++)
         max_velocity = MAX(max_velocity, fabs(v[k]));
 
     return max_velocity;
 }
 
 real diffuse_velocity_pass(const FluidContext* ctx, real* u, real* v, const real* u_src, const real* v_src, real a, size_t parity) {
+    size_t i;
     real max_change = 0.0f;
 
     // u (horizontal) velocity diffusion
     #pragma omp parallel for schedule(static) reduction(max:max_change)
-    for (size_t i = 1; i < ctx->x; i++) {
+    for (i = 1; i < ctx->x; i++) {
         size_t j_start = ((i + parity) % 2 != 0) ? 1 : 2;
         for (size_t j = j_start; j < ctx->y - 1; j += 2) {
             if (!u_face_fluid(ctx, i, j)) continue;
@@ -110,7 +113,7 @@ real diffuse_velocity_pass(const FluidContext* ctx, real* u, real* v, const real
 
     // v (vertical) velocity diffusion
     #pragma omp parallel for schedule(static) reduction(max:max_change)
-    for (size_t i = 1; i < ctx->x - 1; i++) {
+    for (i = 1; i < ctx->x - 1; i++) {
         size_t j_start = ((i + parity) % 2 != 0) ? 1 : 2;
         for (size_t j = j_start; j < ctx->y; j += 2) {
             if (!v_face_fluid(ctx, i, j)) continue;
@@ -159,9 +162,10 @@ void diffuse_velocity(FluidContext* ctx, real* u_dest, real* v_dest, const real*
 }
 
 void diffuse_scalar_explicit(FluidContext* ctx, real* dest, const real* src, real a) {
+    size_t i;
 
     #pragma omp parallel for schedule(static)
-    for (size_t i = 1; i < ctx->x - 1; i++) {
+    for (i = 1; i < ctx->x - 1; i++) {
         for (size_t j = 1; j < ctx->y - 1; j++) {
             if (ctx->solid[IX(ctx, i, j)]) {
                 dest[IX(ctx, i, j)] = 0.0f;
@@ -196,9 +200,10 @@ void diffuse_scalar(FluidContext* ctx, real* dest, const real* src) {
 }
 
 void advect_scalar(FluidContext* ctx, real* dest, const real* src, real* u, real* v) {
+    size_t i;
 
     #pragma omp parallel for schedule(static)
-    for (size_t i = 1; i < ctx->x - 1; i++) {
+    for (i = 1; i < ctx->x - 1; i++) {
         for (size_t j = 1; j < ctx->y - 1; j++) {
 
             // Backtracing from the cell centre
@@ -211,6 +216,7 @@ void advect_scalar(FluidContext* ctx, real* dest, const real* src, real* u, real
 }
 
 void advect_scalar_maccormack(FluidContext* ctx, real* dest, const real* src, real* u, real* v) {
+    size_t i;
     real* hat = ctx->mc.hat;
     real* lo = ctx->mc.lo;
     real* hi = ctx->mc.hi;
@@ -218,7 +224,7 @@ void advect_scalar_maccormack(FluidContext* ctx, real* dest, const real* src, re
     // Forward step, with the source range around each departure point
     mat_cpy(hat, src, ctx->x, ctx->y);
     #pragma omp parallel for schedule(static)
-    for (size_t i = 1; i < ctx->x - 1; i++) {
+    for (i = 1; i < ctx->x - 1; i++) {
         for (size_t j = 1; j < ctx->y - 1; j++) {
             size_t k = IX(ctx, i, j);
             real src_x, src_y;
@@ -232,7 +238,7 @@ void advect_scalar_maccormack(FluidContext* ctx, real* dest, const real* src, re
 
     // Reverse step from the forward result, then the correction clamped to the source range
     #pragma omp parallel for schedule(static)
-    for (size_t i = 1; i < ctx->x - 1; i++) {
+    for (i = 1; i < ctx->x - 1; i++) {
         for (size_t j = 1; j < ctx->y - 1; j++) {
             size_t k = IX(ctx, i, j);
             real dst_x, dst_y, back, back_lo, back_hi;
@@ -246,11 +252,12 @@ void advect_scalar_maccormack(FluidContext* ctx, real* dest, const real* src, re
 }
 
 void advect_velocity(FluidContext* ctx, real* u_dest, real* v_dest, const real* u_src, const real* v_src) {
+    size_t i;
 
     // u (horizontal) velocity update
     // u vectors are located on the vertical edges. Position: (i - 0.5, j)
     #pragma omp parallel for schedule(static)
-    for (size_t i = 1; i < ctx->x; i++) {
+    for (i = 1; i < ctx->x; i++) {
         for (size_t j = 1; j < ctx->y - 1; j++) {
             real src_x, src_y;
             backtrace(ctx, u_src, v_src, (real)i - 0.5f, (real)j, u_src[IX_U(ctx, i, j)], sample_v_at_u_face(ctx, v_src, i, j),
@@ -262,7 +269,7 @@ void advect_velocity(FluidContext* ctx, real* u_dest, real* v_dest, const real* 
     // v (vertical) velocity update
     // v vectors are located on the horizontal edges. Position: (i, j - 0.5)
     #pragma omp parallel for schedule(static)
-    for (size_t i = 1; i < ctx->x - 1; i++) {
+    for (i = 1; i < ctx->x - 1; i++) {
         for (size_t j = 1; j < ctx->y; j++) {
             real src_x, src_y;
             backtrace(ctx, u_src, v_src, (real)i, (real)j - 0.5f, sample_u_at_v_face(ctx, u_src, i, j), v_src[IX_V(ctx, i, j)],
@@ -273,6 +280,7 @@ void advect_velocity(FluidContext* ctx, real* u_dest, real* v_dest, const real* 
 }
 
 void advect_velocity_maccormack(FluidContext* ctx, real* u_dest, real* v_dest, const real* u_src, const real* v_src) {
+    size_t i;
     real* hat = ctx->mc.hat;
     real* lo = ctx->mc.lo;
     real* hi = ctx->mc.hi;
@@ -280,7 +288,7 @@ void advect_velocity_maccormack(FluidContext* ctx, real* u_dest, real* v_dest, c
     // u: forward step, with the source range around each departure point
     mat_cpy(hat, u_src, ctx->x + 1, ctx->y);
     #pragma omp parallel for schedule(static)
-    for (size_t i = 1; i < ctx->x; i++) {
+    for (i = 1; i < ctx->x; i++) {
         for (size_t j = 1; j < ctx->y - 1; j++) {
             size_t k = IX_U(ctx, i, j);
             real src_x, src_y;
@@ -294,7 +302,7 @@ void advect_velocity_maccormack(FluidContext* ctx, real* u_dest, real* v_dest, c
 
     // u: reverse step from the forward result, then the correction clamped to the source range
     #pragma omp parallel for schedule(static)
-    for (size_t i = 1; i < ctx->x; i++) {
+    for (i = 1; i < ctx->x; i++) {
         for (size_t j = 1; j < ctx->y - 1; j++) {
             size_t k = IX_U(ctx, i, j);
             real dst_x, dst_y, back, back_lo, back_hi;
@@ -309,7 +317,7 @@ void advect_velocity_maccormack(FluidContext* ctx, real* u_dest, real* v_dest, c
     // v: forward step, with the source range around each departure point
     mat_cpy(hat, v_src, ctx->x, ctx->y + 1);
     #pragma omp parallel for schedule(static)
-    for (size_t i = 1; i < ctx->x - 1; i++) {
+    for (i = 1; i < ctx->x - 1; i++) {
         for (size_t j = 1; j < ctx->y; j++) {
             size_t k = IX_V(ctx, i, j);
             real src_x, src_y;
@@ -323,7 +331,7 @@ void advect_velocity_maccormack(FluidContext* ctx, real* u_dest, real* v_dest, c
 
     // v: reverse step from the forward result, then the correction clamped to the source range
     #pragma omp parallel for schedule(static)
-    for (size_t i = 1; i < ctx->x - 1; i++) {
+    for (i = 1; i < ctx->x - 1; i++) {
         for (size_t j = 1; j < ctx->y; j++) {
             size_t k = IX_V(ctx, i, j);
             real dst_x, dst_y, back, back_lo, back_hi;
@@ -337,10 +345,11 @@ void advect_velocity_maccormack(FluidContext* ctx, real* u_dest, real* v_dest, c
 }
 
 void compute_divergence(FluidContext* ctx, real* u, real* v) {
+    size_t i;
     real inv_dx = 1.0f / ctx->dx;
 
     #pragma omp parallel for schedule(static)
-    for (size_t i = 1; i < ctx->x - 1; i++) {
+    for (i = 1; i < ctx->x - 1; i++) {
         for (size_t j = 1; j < ctx->y - 1; j++) {
             if (ctx->solid[IX(ctx, i ,j)]) {
                 ctx->div[IX(ctx, i, j)] = 0.0f;
@@ -354,12 +363,13 @@ void compute_divergence(FluidContext* ctx, real* u, real* v) {
 }
 
 void subtract_gradient(FluidContext* ctx, real* u, real* v, real* p) {
+    size_t i;
     real scale = ctx->dt / (ctx->dens * ctx->dx);
 
     // Horizontal velocity correction
     // i=1 (Left) to i=X-1 (Right)
     #pragma omp parallel for schedule(static)
-    for (size_t i = 1; i < ctx->x; i++) {
+    for (i = 1; i < ctx->x; i++) {
         for (size_t j = 1; j < ctx->y - 1; j++) {
             if (ctx->solid[IX(ctx, i - 1, j)] || ctx->solid[IX(ctx, i, j)])
                 continue;
@@ -370,7 +380,7 @@ void subtract_gradient(FluidContext* ctx, real* u, real* v, real* p) {
     // Vertical velocity correction
     // j=1 (Bottom) to j=Y-1 (Top)
     #pragma omp parallel for schedule(static)
-    for (size_t i = 1; i < ctx->x - 1; i++) {
+    for (i = 1; i < ctx->x - 1; i++) {
         for (size_t j = 1; j < ctx->y; j++) {
             if (ctx->solid[IX(ctx, i, j - 1)] || ctx->solid[IX(ctx, i, j)])
                 continue;
@@ -380,10 +390,11 @@ void subtract_gradient(FluidContext* ctx, real* u, real* v, real* p) {
 }
 
 real calculate_max_rhs(const FluidContext* ctx, const real* div) {
+    size_t k;
     real cp = (ctx->dens * ctx->dx * ctx->dx) / ctx->dt;
     real max_div = 0.0f;
     #pragma omp parallel for reduction(max:max_div)
-    for (size_t k = 0; k < ctx->num_cells; k++)
+    for (k = 0; k < ctx->num_cells; k++)
         max_div = MAX(max_div, fabs(div[k]));
     return max_div * cp;
 }
@@ -411,6 +422,7 @@ void record_solve_stats(FluidContext* ctx, const char* tag, SolveStats stats, do
 // If contigous red/black arrays ever get implemented, revisit this alongside SIMD.
 
 void solve_pressure_rbgs(FluidContext* ctx, real* p, const real* div) {
+    size_t i;
     real cp = (ctx->dens * ctx->dx * ctx->dx) / ctx->dt;
 
     double start_time = GET_TIME_SEC();
@@ -425,7 +437,7 @@ void solve_pressure_rbgs(FluidContext* ctx, real* p, const real* div) {
     while (residual > target && iterations < ctx->tol.max_iter) {
         // Red pass - no error tracking needed here
         #pragma omp parallel for schedule(static)
-        for (size_t i = 1; i < ctx->x - 1; i++) {
+        for (i = 1; i < ctx->x - 1; i++) {
             size_t j_start = (i % 2 != 0) ? 1 : 2;
             for (size_t j = j_start; j < ctx->y - 1; j += 2) {
                 if (ctx->solid[IX(ctx, i, j)]) continue;
@@ -438,7 +450,7 @@ void solve_pressure_rbgs(FluidContext* ctx, real* p, const real* div) {
         // Black pass - track error with OMP reduction
         max_error = 0.0f;
         #pragma omp parallel for schedule(static) reduction(max:max_error)
-        for (size_t i = 1; i < ctx->x - 1; i++) {
+        for (i = 1; i < ctx->x - 1; i++) {
             size_t j_start = (i % 2 != 0) ? 2 : 1;
             for (size_t j = j_start; j < ctx->y - 1; j += 2) {
                 if (ctx->solid[IX(ctx, i, j)]) continue;
@@ -514,6 +526,7 @@ void solve_pressure_sor(FluidContext* ctx, real* p, const real* div) {
 }
 
 void solve_pressure_pcg(FluidContext* ctx, real* p, const real* div) {
+    size_t i, k;
     size_t N = ctx->num_cells;
     real* r = ctx->cg.r;
     real* d = ctx->cg.d;
@@ -538,7 +551,7 @@ void solve_pressure_pcg(FluidContext* ctx, real* p, const real* div) {
         while (recurrence_residual > target && iterations < ctx->tol.max_iter) {
 
             #pragma omp parallel for schedule(static)
-            for (size_t i = 1; i < ctx->x - 1; i++) {
+            for (i = 1; i < ctx->x - 1; i++) {
                 for (size_t j = 1; j < ctx->y - 1; j++) {
                     size_t idx = IX(ctx, i, j);
                     if (ctx->solid[idx]) {
@@ -557,8 +570,8 @@ void solve_pressure_pcg(FluidContext* ctx, real* p, const real* div) {
 
             max_change = 0.0f;
             recurrence_residual = 0.0f;
-            #pragma omp parallel for simd schedule(static) reduction(max:max_change, recurrence_residual)
-            for (size_t k = 0; k < N; k++) {
+            OMP_PARALLEL_FOR_SIMD(schedule(static) reduction(max:max_change, recurrence_residual))
+            for (k = 0; k < N; k++) {
                 real change = alpha * d[k];
                 p[k] += change;
                 r[k] -= alpha * q[k];
@@ -581,8 +594,8 @@ void solve_pressure_pcg(FluidContext* ctx, real* p, const real* div) {
                 break;
             }
 
-            #pragma omp parallel for simd schedule(static)
-            for (size_t k = 0; k < N; k++)
+            OMP_PARALLEL_FOR_SIMD(schedule(static))
+            for (k = 0; k < N; k++)
                 d[k] = z[k] + beta * d[k];
         }
 
@@ -612,6 +625,7 @@ void solve_pressure_pcg(FluidContext* ctx, real* p, const real* div) {
 }
 
 real pcg_reset(FluidContext* ctx, const real* p, const real* div, real* delta) {
+    size_t i;
     size_t N = ctx->num_cells;
     real* r = ctx->cg.r;
     real* d = ctx->cg.d;
@@ -620,7 +634,7 @@ real pcg_reset(FluidContext* ctx, const real* p, const real* div, real* delta) {
 
     real max_r = 0.0f;
     #pragma omp parallel for schedule(static) reduction(max:max_r)
-    for (size_t i = 1; i < ctx->x - 1; i++) {
+    for (i = 1; i < ctx->x - 1; i++) {
         for (size_t j = 1; j < ctx->y - 1; j++) {
             size_t idx = IX(ctx, i, j);
             if (ctx->solid[idx]) {
@@ -786,9 +800,10 @@ void fluid_set_preconditioner(FluidContext* ctx, PrecondType precondition) {
 }
 
 void fluid_velocity_magnitude(const FluidContext* ctx, real* dest) {
+    size_t i;
 
     #pragma omp parallel for schedule(static)
-    for (size_t i = 0; i < ctx->x; i++) {
+    for (i = 0; i < ctx->x; i++) {
         for (size_t j = 0; j < ctx->y; j++) {
             real u_center = sample_u_centered(ctx, ctx->u, i, j);
             real v_center = sample_v_centered(ctx, ctx->v, i, j);
@@ -798,9 +813,10 @@ void fluid_velocity_magnitude(const FluidContext* ctx, real* dest) {
 }
 
 void fluid_velocity_centered(const FluidContext* ctx, real* u_center, real* v_center) {
+    size_t i;
 
     #pragma omp parallel for schedule(static)
-    for (size_t i = 0; i < ctx->x; i++) {
+    for (i = 0; i < ctx->x; i++) {
         for (size_t j = 0; j < ctx->y; j++) {
             u_center[IX(ctx, i, j)] = sample_u_centered(ctx, ctx->u, i, j);
             v_center[IX(ctx, i, j)] = sample_v_centered(ctx, ctx->v, i, j);
@@ -841,6 +857,7 @@ void fluid_destroy_context(FluidContext* ctx) {
 }
 
 void measure_continuity(FluidContext* ctx, ScenarioParams p) {
+    size_t i;
     // Without a characteristic velocity the flux is reported unscaled.
     real inv_u = p.inlet_velocity > 0.0f ? 1.0f / p.inlet_velocity : 1.0f;
     double sum_sq = 0.0;
@@ -848,7 +865,7 @@ void measure_continuity(FluidContext* ctx, ScenarioParams p) {
     real max_err = 0.0f;
 
     #pragma omp parallel for schedule(static) reduction(+:sum_sq, fluid_cells) reduction(max:max_err)
-    for (size_t i = 1; i < ctx->x - 1; i++) {
+    for (i = 1; i < ctx->x - 1; i++) {
         for (size_t j = 1; j < ctx->y - 1; j++) {
             if (ctx->solid[IX(ctx, i, j)]) continue;
 
@@ -899,13 +916,14 @@ void measure_mass_balance(FluidContext* ctx) {
 }
 
 void measure_courant(FluidContext* ctx) {
+    size_t i;
     real scale = 0.5f * ctx->dt / ctx->dx;
     double sum = 0.0;
     size_t fluid_cells = 0;
     real max_courant = 0.0f;
 
     #pragma omp parallel for schedule(static) reduction(+:sum, fluid_cells) reduction(max:max_courant)
-    for (size_t i = 1; i < ctx->x - 1; i++) {
+    for (i = 1; i < ctx->x - 1; i++) {
         for (size_t j = 1; j < ctx->y - 1; j++) {
             if (ctx->solid[IX(ctx, i, j)]) continue;
 
@@ -922,11 +940,12 @@ void measure_courant(FluidContext* ctx) {
 }
 
 void measure_forces(FluidContext* ctx) {
+    size_t i;
     double fx = 0.0, fy = 0.0;
 
     // Pressure on the faces of the inner solid cells
     #pragma omp parallel for schedule(static) reduction(+:fx, fy)
-    for (size_t i = 1; i < ctx->x - 1; i++) {
+    for (i = 1; i < ctx->x - 1; i++) {
         for (size_t j = 1; j < ctx->y - 1; j++) {
             if (!ctx->solid[IX(ctx, i, j)]) continue;
 
@@ -940,7 +959,7 @@ void measure_forces(FluidContext* ctx) {
     // Wall shear, mu * du / dx over a face, from the fluid faces next to the zero faces of inner solids
     double shear_x = 0.0, shear_y = 0.0;
     #pragma omp parallel for schedule(static) reduction(+:shear_x)
-    for (size_t i = 1; i < ctx->x; i++) {
+    for (i = 1; i < ctx->x; i++) {
         for (size_t j = 2; j < ctx->y - 2; j++) {
             if (!u_face_fluid(ctx, i, j)) continue;
             real u = ctx->u[IX_U(ctx, i, j)];
@@ -949,7 +968,7 @@ void measure_forces(FluidContext* ctx) {
         }
     }
     #pragma omp parallel for schedule(static) reduction(+:shear_y)
-    for (size_t i = 2; i < ctx->x - 2; i++) {
+    for (i = 2; i < ctx->x - 2; i++) {
         for (size_t j = 1; j < ctx->y; j++) {
             if (!v_face_fluid(ctx, i, j)) continue;
             real v = ctx->v[IX_V(ctx, i, j)];

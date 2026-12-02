@@ -6,8 +6,9 @@
 #include "utilities.h"
 
 void precondition_jacobi(FluidContext* ctx, real* z, const real* r) {
+    size_t i;
     #pragma omp parallel for schedule(static)
-    for (size_t i = 1; i < ctx->x - 1; i++) {
+    for (i = 1; i < ctx->x - 1; i++) {
         for (size_t j = 1; j < ctx->y - 1; j++) {
             size_t idx = IX(ctx, i, j);
             if (ctx->solid[idx]) { z[idx] = 0.0f; continue; }

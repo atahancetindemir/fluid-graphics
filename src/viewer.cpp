@@ -63,14 +63,16 @@ static bool slider_real(const char* label, real* value, real min, real max, cons
 }
 
 [[maybe_unused]] static const float* as_floats(const double* data, size_t count, std::vector<float>& buffer) {
-    buffer.assign(data, data + count);
+    buffer.resize(count);
+    for (size_t k = 0; k < count; k++) buffer[k] = (float)data[k];
     return buffer.data();
 }
 
 // Float copy of a field for the renderer with each solid cell set to the mean of its fluid neighbours.
 // Texture filtering blends neighbouring cells, and the values inside solids are not part of the flow.
 static const float* with_solids_filled(const FluidContext* ctx, const real* data, std::vector<float>& buffer) {
-    buffer.assign(data, data + ctx->num_cells);
+    buffer.resize(ctx->num_cells);
+    for (size_t k = 0; k < ctx->num_cells; k++) buffer[k] = (float)data[k];
     for (size_t i = 0; i < ctx->x; i++) {
         for (size_t j = 0; j < ctx->y; j++) {
             if (!ctx->solid[i * ctx->y + j])

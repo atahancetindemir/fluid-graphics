@@ -10,6 +10,10 @@
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
+
+#ifndef FLUID_ASSET_DIR
+    #define FLUID_ASSET_DIR "assets"
+#endif
 #include <fstream>
 #include <sstream>
 #include <vector>
@@ -70,8 +74,8 @@ Renderer::Renderer(const char* title) {
             glGetString(GL_VERSION), glGetString(GL_SHADING_LANGUAGE_VERSION),
             glGetString(GL_RENDERER));
 
-    field_shader = compile_shader("assets/shaders/field.vert", "assets/shaders/field.frag");
-    arrow_shader = compile_shader("assets/shaders/arrow.vert", "assets/shaders/arrow.frag");
+    field_shader = compile_shader(FLUID_ASSET_DIR "/shaders/field.vert", FLUID_ASSET_DIR "/shaders/field.frag");
+    arrow_shader = compile_shader(FLUID_ASSET_DIR "/shaders/arrow.vert", FLUID_ASSET_DIR "/shaders/arrow.frag");
     create_quad();
     create_arrow_buffer();
 
