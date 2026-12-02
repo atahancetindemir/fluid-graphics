@@ -1,5 +1,7 @@
 # A 2D Incompressible Navier–Stokes Solver
 
+<p align="center"><img src="docs/media/scene_urban.gif" alt="Urban city, velocity magnitude" width="512"></p>
+
 This project simulates two-dimensional incompressible flow and draws smoke, pressure and velocity.
 The scenario, the schemes and the physical parameters can be changed during a run. A headless mode
 runs the solver without a window and writes its measurements as CSV. The figures below come from
@@ -22,7 +24,7 @@ cmake --build build -j
 ```
 
 Run it from the repository root, where its shaders are. The default build is `Release` with double
-precision. Add `-DFLUID_DOUBLE=OFF` for single precision. Tested with GCC on Linux and WSL2.
+precision. Add `-DFLUID_DOUBLE=OFF` for single precision. Tested with GCC under WSL2.
 
 ## Running
 
@@ -69,7 +71,7 @@ src/
   main.cpp              entry point: headless run or window loop
 assets/shaders/         GLSL 3.30 field and arrow shaders
 docs/bench/             measurement scripts, Ghia et al. reference data, results
-docs/media/             figures
+docs/media/             figures, scenario images and the window screenshot
 external/glad/          OpenGL loader
 ```
 
@@ -85,7 +87,17 @@ external/glad/          OpenGL loader
 
 Each scenario has a dimensionless default setup and its own Reynolds range.
 
+| Kármán vortex street, smoke | NACA 0012, smoke |
+| --- | --- |
+| ![Kármán vortex street](docs/media/scene_karman.png) | ![NACA 0012 airfoil](docs/media/scene_airfoil.png) |
+| **Lid-driven cavity, velocity and vectors** | **Taylor–Green vortex, velocity** |
+| ![Lid-driven cavity](docs/media/scene_lid.png) | ![Taylor-Green vortex](docs/media/scene_taylor_green.png) |
+
 ## Controls
+
+![The window with the control panel and the overlay](docs/media/ui.png)
+
+*Running under WSL2.*
 
 The panel next to the field has four groups:
 
@@ -273,8 +285,6 @@ threads pinned to cores.
 ![Parallel scaling](docs/media/parallel_scaling.png)
 
 *Taylor–Green vortex, 512² fluid cells, median of ten runs.*
-
-Under WSL2, runs at three threads split into two groups about 20% apart. This causes the dip.
 
 ![Pressure solvers](docs/media/solvers.png)
 
