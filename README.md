@@ -14,17 +14,40 @@ OpenMP. The viewer uses C++, OpenGL and Dear ImGui.
 
 ## Building
 
-You need CMake 3.20 or newer, a C11/C++17 compiler and OpenGL 3.3. CMake downloads GLFW and Dear
-ImGui, and glad is in the repository.
+The project builds with CMake on Linux with GCC and on Windows with MSVC. CMake downloads GLFW and
+Dear ImGui, and glad is in the repository. Any GPU driver with OpenGL 3.3 works. Builds use double
+precision by default. Add `-DFLUID_DOUBLE=OFF` for single precision.
+
+### Linux
+
+On Debian or Ubuntu, including WSL2:
 
 ```bash
+sudo apt install build-essential cmake git xorg-dev
+git clone https://github.com/atahancetindemir/fluid-graphics
+cd fluid-graphics
 cmake -B build
 cmake --build build -j
 ./build/fluid-graphics
 ```
 
-Run it from the repository root, where its shaders are. The default build is `Release` with double
-precision. Add `-DFLUID_DOUBLE=OFF` for single precision. Tested with GCC under WSL2.
+Other distributions need the same tools and the X11 development packages for GLFW.
+
+### Windows
+
+Install Visual Studio 2022 with the *Desktop development with C++* workload, and Git. Clone the
+repository and open its folder in Visual Studio. Add an *x64-Release* configuration under *Manage
+Configurations*, select it, then build and run `fluid-graphics.exe`.
+
+To build from the command line instead, use the *Developer PowerShell for VS 2022*:
+
+```powershell
+git clone https://github.com/atahancetindemir/fluid-graphics
+cd fluid-graphics
+cmake -B build
+cmake --build build --config Release
+.\build\Release\fluid-graphics.exe
+```
 
 ## Running
 
@@ -290,7 +313,7 @@ threads pinned to cores.
 
 *Lid-driven cavity, 256² fluid cells, Re 1000, starting from rest.*
 
-### Reproducing the figures
+## Reproducing the figures
 
 Run these from the repository root:
 
@@ -302,7 +325,8 @@ python3 docs/bench/plot.py
 
 You need numpy, pandas and matplotlib. `run.py` writes the CSVs to
 [docs/bench/data](docs/bench/data), and `plot.py` draws the figures and prints the tables. Run the
-timing on an idle machine.
+timing on an idle machine. On Windows the command is `python`, and `run.py` finds the Visual Studio
+build too.
 
 ## References
 
