@@ -169,7 +169,7 @@ def figure_parallel_scaling():
     median = data.groupby("threads").ms_per_step.median()
     threads, speedup = median.index, median.iloc[0] / median
 
-    fig, ax = plt.subplots(figsize=(6, 4.4))
+    fig, ax = plt.subplots(figsize=(10, 4.4))
     ax.axvspan(cores + 0.5, threads.max() + 0.5, color="0.92")
     ax.text(cores + 0.8, 0.4, "second hardware thread\nof each core", color="0.3")
     ax.plot([1, cores], [1, cores], "--", color="gray", label="ideal")
