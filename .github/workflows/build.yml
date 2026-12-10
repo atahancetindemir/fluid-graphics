@@ -1,0 +1,21 @@
+name: Build
+
+on: [push, pull_request]
+
+jobs:
+  linux:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - run: sudo apt-get update && sudo apt-get install -y build-essential cmake git xorg-dev
+      - run: cmake -B build
+      - run: cmake --build build -j
+      - run: ./build/fluid-graphics --headless --steps 1
+
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v7
+      - run: cmake -B build
+      - run: cmake --build build --config Release
+      - run: ./build/Release/fluid-graphics.exe --headless --steps 1
