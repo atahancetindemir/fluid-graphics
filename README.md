@@ -12,6 +12,24 @@ uniform staggered Cartesian grid. Advection is MacCormack, and diffusion and pre
 differences. Obstacles are solid cells, and the flow is laminar. The solver is written in C with
 OpenMP. The viewer uses C++, OpenGL and Dear ImGui.
 
+## Scenarios
+
+| Scenario | In this repository |
+| --- | --- |
+| Lid-driven cavity | Compared with Ghia et al. (1982) |
+| Kármán vortex street | Cylinder in a channel with symmetry edges |
+| Airfoil | NACA 0012 at an angle of attack, open at the top and bottom, with drag and lift |
+| Urban city | City blocks of different sizes in plan view, between symmetry walls |
+| Taylor–Green vortex | Measures the error against the exact solution |
+
+Each scenario has a dimensionless default setup and its own Reynolds range.
+
+| Kármán vortex street, smoke | NACA 0012, smoke |
+| --- | --- |
+| ![Kármán vortex street](docs/media/scene_karman.png) | ![NACA 0012 airfoil](docs/media/scene_airfoil.png) |
+| **Lid-driven cavity, velocity and vectors** | **Taylor–Green vortex, velocity** |
+| ![Lid-driven cavity](docs/media/scene_lid.png) | ![Taylor-Green vortex](docs/media/scene_taylor_green.png) |
+
 ## Building
 
 The project builds with CMake on Linux with GCC and on Windows with MSVC. CMake downloads GLFW and
@@ -74,6 +92,23 @@ Options above `--headless` also work for the window. The ones below it need `--h
 In interactive mode every parameter can be changed during a run. Benchmark mode uses the preset
 physics and a tighter tolerance. In the window it also locks the schemes to MacCormack and RBGS.
 
+## Controls
+
+![The window with the control panel and the overlay](docs/media/ui.png)
+
+*Running under WSL2.*
+
+The panel next to the field has four groups:
+
+- **Visualization**: smoke, pressure, velocity magnitude, vectors, or a field with vectors on top,
+  plus arrow spacing and scale and the number of steps per frame
+- **Scenario**: the scenario and the run mode
+- **Solver**: advection scheme, pressure solver, preconditioner, and an automatic or fixed $\omega$
+- **Parameters**: inlet velocity, Reynolds number and time step, locked in benchmark mode
+
+*Restart* starts over with the current settings. *Load Defaults* brings back the preset. The overlay
+in the corner shows the run state, the last solver results and the diagnostics below.
+
 ## Layout
 
 ```
@@ -98,42 +133,20 @@ docs/media/             figures, scenario images and the window screenshot
 external/glad/          OpenGL loader
 ```
 
-## Scenarios
-
-| Scenario | In this repository |
-| --- | --- |
-| Lid-driven cavity | Compared with Ghia et al. (1982) |
-| Kármán vortex street | Cylinder in a channel with symmetry edges |
-| Airfoil | NACA 0012 at an angle of attack, open at the top and bottom, with drag and lift |
-| Urban city | City blocks of different sizes in plan view, between symmetry walls |
-| Taylor–Green vortex | Measures the error against the exact solution |
-
-Each scenario has a dimensionless default setup and its own Reynolds range.
-
-| Kármán vortex street, smoke | NACA 0012, smoke |
-| --- | --- |
-| ![Kármán vortex street](docs/media/scene_karman.png) | ![NACA 0012 airfoil](docs/media/scene_airfoil.png) |
-| **Lid-driven cavity, velocity and vectors** | **Taylor–Green vortex, velocity** |
-| ![Lid-driven cavity](docs/media/scene_lid.png) | ![Taylor-Green vortex](docs/media/scene_taylor_green.png) |
-
-## Controls
-
-![The window with the control panel and the overlay](docs/media/ui.png)
-
-*Running under WSL2.*
-
-The panel next to the field has four groups:
-
-- **Visualization**: smoke, pressure, velocity magnitude, vectors, or a field with vectors on top,
-  plus arrow spacing and scale and the number of steps per frame
-- **Scenario**: the scenario and the run mode
-- **Solver**: advection scheme, pressure solver, preconditioner, and an automatic or fixed $\omega$
-- **Parameters**: inlet velocity, Reynolds number and time step, locked in benchmark mode
-
-*Restart* starts over with the current settings. *Load Defaults* brings back the preset. The overlay
-in the corner shows the run state, the last solver results and the diagnostics below.
-
 ## How it works
+
+### Equations
+
+The solver integrates the incompressible Navier–Stokes equations. Smoke is a passive scalar $s$:
+
+$$
+\frac{\partial \mathbf{u}}{\partial t} + (\mathbf{u} \cdot \nabla)\mathbf{u}
+= -\frac{1}{\rho}\nabla p + \nu \nabla^2 \mathbf{u}, \qquad \nabla \cdot \mathbf{u} = 0, \qquad
+\frac{\partial s}{\partial t} + (\mathbf{u} \cdot \nabla)s = 0
+$$
+
+The Reynolds number is $\mathrm{Re} = U L / \nu$, with the scenario's velocity $U$ and length $L$.
+The Reynolds slider sets $\nu$.
 
 ### Grid
 
@@ -151,19 +164,6 @@ The grid is a staggered MAC grid:
 
 Obstacles are cells in a solid mask and have stair-stepped edges. The indexing macros `IX`, `IX_U`
 and `IX_V` are in [src/utilities.h](src/utilities.h).
-
-### Equations
-
-The solver integrates the incompressible Navier–Stokes equations. Smoke is a passive scalar $s$:
-
-$$
-\frac{\partial \mathbf{u}}{\partial t} + (\mathbf{u} \cdot \nabla)\mathbf{u}
-= -\frac{1}{\rho}\nabla p + \nu \nabla^2 \mathbf{u}, \qquad \nabla \cdot \mathbf{u} = 0, \qquad
-\frac{\partial s}{\partial t} + (\mathbf{u} \cdot \nabla)s = 0
-$$
-
-The Reynolds number is $\mathrm{Re} = U L / \nu$, with the scenario's velocity $U$ and length $L$.
-The Reynolds slider sets $\nu$.
 
 ### A time step
 
