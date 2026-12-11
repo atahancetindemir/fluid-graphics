@@ -53,13 +53,13 @@ Other distributions need the same tools and the X11 development packages for GLF
 
 ### Windows
 
-Install Visual Studio 2022 with the *Desktop development with C++* workload, and Git. Clone the
-repository and open its folder in Visual Studio. Add an *x64-Release* configuration under *Manage
-Configurations*, select it, then build and run `fluid-graphics.exe`.
+Install Visual Studio 2022 or 2026 with the *Desktop development with C++* workload, and Git. Clone
+the repository and open its folder in Visual Studio. Add an *x64-Release* configuration under
+*Manage Configurations*, select it, then build and run `fluid-graphics.exe`.
 
-To build from the command line instead, use the *Developer PowerShell for VS 2022*:
+To build from the command line instead, use Visual Studio's *Developer PowerShell*:
 
-```powershell
+```
 git clone https://github.com/atahancetindemir/fluid-graphics
 cd fluid-graphics
 cmake -B build
@@ -96,7 +96,7 @@ physics and a tighter tolerance. In the window it also locks the schemes to MacC
 
 ![The window with the control panel and the overlay](docs/media/ui.png)
 
-*Running under WSL2.*
+*Running on Windows.*
 
 The panel next to the field has four groups:
 
@@ -298,8 +298,8 @@ paper. Three of them are misprints. They are flagged in the file and left out of
 
 ## Performance
 
-Measured on an Intel Core i5-12400F (6 cores, 12 threads) under WSL2, in double precision, with
-threads pinned to cores.
+Measured on an Intel Core i5-12400F (6 cores, 12 threads) on Windows with MSVC, in double precision,
+with threads pinned to cores.
 
 ![Grid scaling](docs/media/grid_scaling.png)
 
